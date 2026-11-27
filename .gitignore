@@ -1,0 +1,32 @@
+# Dipendenze e build
+node_modules/
+dist/
+.angular/
+coverage/
+*.tsbuildinfo
+
+# Segreti e configurazione locale
+.env
+.env.*
+!.env.example
+
+# Storage locale degli asset (originali, thumbnail, preview)
+storage/
+uploads/
+
+# Log
+*.log
+npm-debug.log*
+
+# Editor e sistema operativo
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+
+# Impostazioni locali di Claude Code
+.claude/settings.local.json
+
+# Skill NestJS generate dalla CLI: restano solo in locale (rigenerabili con `npx @nestjs/skills add --agent all`)
+backend/.agents/
+backend/.claude/skills/
