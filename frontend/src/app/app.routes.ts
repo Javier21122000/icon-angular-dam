@@ -11,7 +11,17 @@ export const routes: Routes = [
     path: 'assets',
     title: 'ICON — Spazio di lavoro',
     canActivate: [authGuard],
-    loadComponent: () => import('./features/assets/assets-page').then((m) => m.AssetsPage),
+    loadComponent: () => import('./features/assets/app-shell').then((m) => m.AppShell),
+    children: [
+      {
+        path: '',
+        loadComponent: () => import('./features/assets/assets-page').then((m) => m.AssetsPage),
+      },
+      {
+        path: ':id',
+        loadComponent: () => import('./features/assets/asset-detail').then((m) => m.AssetDetail),
+      },
+    ],
   },
   { path: '', pathMatch: 'full', redirectTo: 'assets' },
   {

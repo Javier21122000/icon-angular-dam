@@ -11,9 +11,11 @@ coverage/
 !.env.example
 !.env.test.example
 
-# Storage locale degli asset (originali, thumbnail, preview)
-storage/
-uploads/
+# Storage locale degli asset (originali, thumbnail, preview).
+# Regole ancorate: NON escludono il codice in backend/src/storage/.
+/backend/storage/
+/backend/uploads/
+/backend/.tmp/
 
 # Log
 *.log
@@ -31,3 +33,6 @@ npm-debug.log*
 # Skill NestJS generate dalla CLI: restano solo in locale (rigenerabili con `npx @nestjs/skills add --agent all`)
 backend/.agents/
 backend/.claude/skills/
+
+# Output locale di Playwright CLI
+/.playwright-cli/

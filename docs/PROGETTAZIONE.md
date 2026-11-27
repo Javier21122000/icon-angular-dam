@@ -1,6 +1,6 @@
 # PROGETTAZIONE — ICON
 
-> Versione 0.3 · Contratto di autenticazione approvato
+> Versione 0.4 · Contratto API delle fasi 1–3 in `docs/API.md`
 >
 > Progetto di Javier Torres. Il documento definisce l'architettura, il modello dati e le funzionalità previste per ICON. Il codice e la documentazione API aggiornata saranno la fonte di verità per ciò che è effettivamente implementato.
 >
@@ -254,6 +254,8 @@ Usare timeout e retry limitati solo per errori transitori, rispettare i rate lim
 
 Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT tramite header `Authorization: Bearer <token>`. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è da approvare prima che gli agenti lavorino in parallelo.
 
+**Il contratto dettagliato e implementato (fasi 1–3) è in [API.md](API.md)**, che è il riferimento per il frontend. Questa sezione ne riassume le scelte.
+
 | Metodo | Endpoint | Descrizione | Esito atteso |
 |---|---|---|---|
 | GET | `/api/health` | Smoke test servizio (nessun dettaglio sensibile) | 200 |
@@ -263,6 +265,8 @@ Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT t
 | GET | `/api/assets` | Galleria paginata, filtrata | 200 |
 | GET | `/api/assets/:id` | Dettaglio singolo asset | 200 |
 | PATCH | `/api/assets/:id/status` | `{status}` | 200 |
+| GET | `/api/assets/:id/thumbnail` | Thumbnail WebP tramite URL firmato (`exp`, `sig`) | 200 |
+| GET | `/api/assets/:id/preview` | Preview WebP tramite URL firmato (`exp`, `sig`) | 200 |
 | POST | `/api/assets/:id/analyze` | Avvia o riprova analisi AI | 200 |
 | GET | `/api/assets/export.csv` | Export CSV dei propri asset | 200 |
 
@@ -307,7 +311,15 @@ Risposta galleria:
 }
 ```
 
-`AssetResponseDto` include ID, nome, tipo, dimensioni, peso, EXIF disponibili, stato, dati AI, timestamp, `thumbnailUrl` e, nel dettaglio, `previewUrl`; gli URL sono temporanei oppure gestiti da un endpoint autenticato. Non esporre i riferimenti a storage interni né credenziali.
+`AssetResponseDto` include ID, nome, tipo, dimensioni, peso, EXIF disponibili, stato, dati AI, timestamp, `thumbnailUrl` e, nel dettaglio, `previewUrl`. Non esporre i riferimenti a storage interni né credenziali.
+
+Decisioni implementate:
+
+- **URL delle immagini**: URL assoluti firmati con HMAC-SHA256 e scadenza (`MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, default 15 minuti con arrotondamento per favorire la cache). Un `<img>` non può inviare l'header `Authorization`: la firma, emessa solo nelle risposte autenticate al proprietario, sostituisce il JWT per thumbnail e preview. Con lo storage remoto si potranno usare gli URL firmati del bucket, senza cambiare il contratto. L'originale non è esposto nell'MVP.
+- **`capturedAt`**: ora locale della fotocamera `YYYY-MM-DDTHH:mm:ss`, senza fuso. Gli EXIF raramente indicano il fuso: convertirla in UTC significherebbe inventarlo. Nel DB è `timestamp without time zone`.
+- **`width`/`height`**: dimensioni come visualizzate, cioè dopo l'orientamento EXIF.
+- **Upload**: un file per richiesta; il tipo si rileva dai magic bytes; decodifica completa con Sharp (`failOn: 'truncated'`); limite di pixel verificato sull'header prima della decodifica; varianti WebP sRGB senza EXIF (thumbnail 400 px, preview 1600 px, mai ingrandite); originale salvato byte per byte. In caso di errore la compensazione rimuove i file già scritti e non crea record.
+- **ID non UUID** e asset di altri utenti rispondono `404 ASSET_NOT_FOUND`, come un asset inesistente. Il filtro per proprietario è sempre nella query.
 
 Risposta di errore prevista:
 
@@ -321,14 +333,14 @@ Risposta di errore prevista:
 
 Gli errori di validazione (`INVALID_INPUT`) aggiungono `details: string[]` con l'elenco dei problemi. Il frontend si basa su `code`, non sul testo di `message`.
 
-Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENTIALS`, `404 NOT_FOUND` (rotta inesistente), `404 ASSET_NOT_FOUND`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FORMAT`, `422 INVALID_IMAGE`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`, `503 SERVICE_UNAVAILABLE`. La UI mappa le condizioni in testo chiaro e azioni consentite; non mostra stack trace. L'API verifica sempre l'appartenenza della risorsa all'utente autenticato.
+Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENTIALS`, `404 NOT_FOUND` (rotta inesistente), `404 ASSET_NOT_FOUND`, `403 INVALID_MEDIA_URL`, `413 FILE_TOO_LARGE`, `413 IMAGE_TOO_LARGE`, `415 UNSUPPORTED_FORMAT`, `422 INVALID_IMAGE`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`, `503 SERVICE_UNAVAILABLE`. La UI mappa le condizioni in testo chiaro e azioni consentite; non mostra stack trace. L'API verifica sempre l'appartenenza della risorsa all'utente autenticato.
 
 ---
 
 # SICUREZZA E RISERVATEZZA
 
 - Login protetto con bcrypt, JWT di durata limitata e guard NestJS sulle API private.
-- Rate limit ragionevole per login, upload e analisi; limiti di risorse e concorrenza. Il login è limitato per IP (contatori in memoria, adeguati a una singola istanza); dietro il proxy della piattaforma di deploy impostare `TRUST_PROXY=true`, altrimenti tutti i client condividerebbero l'IP del proxy.
+- Rate limit ragionevole per login, upload e analisi; limiti di risorse e concorrenza. Il login è limitato per IP (default 5 tentativi al minuto); l'upload per utente autenticato (default 120 al minuto, soglia che non ostacola i lotti di foto e ferma gli abusi; il frontend mette in pausa la coda per `Retry-After` e riprova). Contatori in memoria, adeguati a una singola istanza. Dietro il proxy della piattaforma di deploy impostare `TRUST_PROXY=true`, altrimenti tutti i client condividerebbero l'IP del proxy.
 - Validazione DTO globale con whitelist; validazione dei file anche sul server.
 - CORS limitato agli origin frontend autorizzati. HTTPS online.
 - Sessione frontend gestita con token in memoria e nuova autenticazione a scadenza/refresh, salvo scelta motivata di cookie HttpOnly con protezioni CSRF appropriate.
@@ -338,7 +350,7 @@ Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENT
 - Esportazione CSV con escaping corretto di separatori, virgolette e newline; neutralizzare celle che potrebbero essere interpretate come formule da Excel.
 - Usare dati sintetici o di cui si disponga dei necessari diritti negli ambienti dimostrativi. Applicare criteri di accesso, conservazione e cancellazione appropriati agli asset gestiti.
 
-File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET` (almeno 32 caratteri), `JWT_EXPIRES_IN`, `BCRYPT_ROUNDS`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`, `TRUST_PROXY`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `DEMO_DISPLAY_NAME`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `AI_API_KEY`, `AI_MODEL`, `MAX_UPLOAD_BYTES`, `MAX_IMAGE_PIXELS`, `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
+File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET` (almeno 32 caratteri), `JWT_EXPIRES_IN`, `BCRYPT_ROUNDS`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`, `UPLOAD_RATE_LIMIT`, `UPLOAD_RATE_WINDOW_SECONDS`, `TRUST_PROXY`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `DEMO_DISPLAY_NAME`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `STORAGE_LOCAL_DIR`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, `PUBLIC_API_URL`, `AI_API_KEY`, `AI_MODEL`, `MAX_UPLOAD_BYTES` (default 25 MB), `MAX_IMAGE_PIXELS` (default 100 MP), `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
 
 ---
 
@@ -458,7 +470,7 @@ Regole da riportare in `AGENTS.md` e nelle istruzioni Claude/Copilot:
 
 # STATO DEL PROGETTO
 
-DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest.
+DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest. Contratto asset (upload, galleria, dettaglio, stati, URL firmati delle immagini) documentato in `docs/API.md`, in attesa di approvazione.
 
 DA IMPLEMENTARE: tutte le funzionalità e i test della roadmap. Nessun gate di implementazione è dichiarato superato in questo documento.
 

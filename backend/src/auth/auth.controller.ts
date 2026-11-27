@@ -5,9 +5,8 @@ import {
   HttpCode,
   HttpStatus,
   Post,
-  UseGuards,
 } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { LoginRateLimit } from '../common/rate-limit/rate-limit.decorators.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import type { User } from '../users/entities/user.entity.js';
 import { AuthService } from './auth.service.js';
@@ -25,7 +24,7 @@ export class AuthController {
    * Rate limit per IP: oltre la soglia risponde 429 RATE_LIMITED con Retry-After.
    */
   @Public()
-  @UseGuards(ThrottlerGuard)
+  @LoginRateLimit()
   @Post('login')
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto): Promise<LoginResponseDto> {

@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   MinLength,
   Max,
@@ -16,8 +17,7 @@ import {
 /**
  * Variabili d'ambiente del backend. Vengono validate all'avvio: se manca
  * qualcosa di obbligatorio l'applicazione si ferma con un messaggio chiaro.
- * Le variabili delle fasi successive (storage, AI...) verranno aggiunte
- * quando serviranno. DEMO_* sono lette solo dallo script di seed.
+ * Le variabili dell'AI verranno aggiunte nella fase 4. DEMO_* sono lette solo dallo script di seed.
  */
 export class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
@@ -87,6 +87,24 @@ export class EnvironmentVariables {
   LOGIN_RATE_WINDOW_SECONDS: number = 60;
 
   /**
+   * Upload consentiti per utente nella finestra. Con concorrenza 2 e qualche
+   * secondo di elaborazione per foto, un lotto reale resta sotto i 60–100 al
+   * minuto: 120 non ostacola i caricamenti multipli e ferma gli abusi.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  UPLOAD_RATE_LIMIT: number = 120;
+
+  /** Finestra (e durata del blocco) del rate limit di upload, in secondi. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  UPLOAD_RATE_WINDOW_SECONDS: number = 60;
+
+  /**
    * true quando l'API è dietro un reverse proxy (es. Render): l'IP del client
    * viene letto da X-Forwarded-For (un solo hop). Senza, tutti i client
    * condividerebbero l'IP del proxy nel rate limit.
@@ -98,6 +116,49 @@ export class EnvironmentVariables {
   })
   @IsBoolean()
   TRUST_PROXY: boolean = false;
+
+  /** Provider di storage: per ora solo filesystem locale. */
+  @IsIn(['local'])
+  STORAGE_PROVIDER: string = 'local';
+
+  /** Directory dello storage locale (fuori da risorse statiche, esclusa da Git). */
+  @IsString()
+  @MinLength(1)
+  STORAGE_LOCAL_DIR: string = 'storage';
+
+  /** Peso massimo di un file caricato, in byte (default 25 MB). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1024)
+  @Max(209715200)
+  MAX_UPLOAD_BYTES: number = 26214400;
+
+  /** Numero massimo di pixel (larghezza × altezza) di un'immagine (default 100 MP). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000000)
+  MAX_IMAGE_PIXELS: number = 100000000;
+
+  /** Chiave HMAC degli URL firmati di thumbnail e preview (almeno 32 caratteri). */
+  @IsString()
+  @MinLength(32, { message: 'MEDIA_URL_SECRET deve avere almeno 32 caratteri' })
+  MEDIA_URL_SECRET: string;
+
+  /** Validità minima degli URL firmati, in secondi (default 15 minuti). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(60)
+  @Max(86400)
+  MEDIA_URL_TTL_SECONDS: number = 900;
+
+  /** URL pubblico dell'API, usato per comporre gli URL assoluti delle immagini. */
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
+  PUBLIC_API_URL: string = 'http://localhost:3000';
 }
 
 export function validateEnv(

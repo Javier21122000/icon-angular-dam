@@ -8,7 +8,18 @@ export const DEFAULT_ERRORS: Record<number, { code: string; message: string }> =
     },
     403: { code: 'FORBIDDEN', message: 'Operazione non consentita.' },
     404: { code: 'NOT_FOUND', message: 'Risorsa non trovata.' },
-    413: { code: 'PAYLOAD_TOO_LARGE', message: 'Richiesta troppo grande.' },
+    413: {
+      code: 'FILE_TOO_LARGE',
+      message: 'Il file supera il peso massimo consentito.',
+    },
+    415: {
+      code: 'UNSUPPORTED_FORMAT',
+      message: 'Formato non supportato: sono accettati solo JPEG e PNG.',
+    },
+    422: {
+      code: 'INVALID_IMAGE',
+      message: 'Immagine non leggibile o danneggiata.',
+    },
     429: {
       code: 'RATE_LIMITED',
       message: 'Troppe richieste. Riprova più tardi.',

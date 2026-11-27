@@ -4,6 +4,7 @@ describe('validateEnv', () => {
   const base = {
     DATABASE_URL: 'postgresql://u:p@localhost:5432/icon_dam_db',
     JWT_SECRET: 'x'.repeat(32),
+    MEDIA_URL_SECRET: 'm'.repeat(32),
   };
 
   it('applica i default e converte i tipi', () => {
@@ -35,6 +36,8 @@ describe('validateEnv', () => {
     expect(env.LOGIN_RATE_LIMIT).toBe(5);
     expect(env.LOGIN_RATE_WINDOW_SECONDS).toBe(60);
     expect(env.TRUST_PROXY).toBe(false);
+    expect(env.UPLOAD_RATE_LIMIT).toBe(120);
+    expect(env.UPLOAD_RATE_WINDOW_SECONDS).toBe(60);
   });
 
   it('rifiuta un rate limit non valido', () => {
@@ -47,8 +50,30 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, JWT_SECRET: 'corto' })).toThrow(
       /JWT_SECRET/,
     );
-    expect(() => validateEnv({ DATABASE_URL: base.DATABASE_URL })).toThrow(
+    expect(() => validateEnv({ ...base, JWT_SECRET: undefined })).toThrow(
       /JWT_SECRET/,
     );
+  });
+
+  it('applica i default di storage e limiti di upload', () => {
+    const env = validateEnv(base);
+    expect(env.STORAGE_PROVIDER).toBe('local');
+    expect(env.STORAGE_LOCAL_DIR).toBe('storage');
+    expect(env.MAX_UPLOAD_BYTES).toBe(26214400);
+    expect(env.MAX_IMAGE_PIXELS).toBe(100000000);
+    expect(env.MEDIA_URL_TTL_SECONDS).toBe(900);
+    expect(env.PUBLIC_API_URL).toBe('http://localhost:3000');
+  });
+
+  it('rifiuta MEDIA_URL_SECRET corto, provider o URL non validi', () => {
+    expect(() => validateEnv({ ...base, MEDIA_URL_SECRET: 'corto' })).toThrow(
+      /MEDIA_URL_SECRET/,
+    );
+    expect(() => validateEnv({ ...base, STORAGE_PROVIDER: 's3' })).toThrow(
+      /STORAGE_PROVIDER/,
+    );
+    expect(() =>
+      validateEnv({ ...base, PUBLIC_API_URL: 'non-un-url' }),
+    ).toThrow(/PUBLIC_API_URL/);
   });
 });

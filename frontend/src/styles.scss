@@ -1,6 +1,125 @@
+:root {
+  --ground: #f3f3f0;
+  --paper: #fff;
+  --ink: #242522;
+  --muted: #686a63;
+  --line: #d4d5ce;
+  --radius: 10px;
+  --danger: #a52a2a;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+  font-size: 14px;
+}
+* {
+  box-sizing: border-box;
+}
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
-  color: #202020;
-  background: #fafafa;
+}
+a {
+  color: inherit;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button,
+.button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  padding: 11px 18px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+button:hover,
+.button:hover {
+  background: #42443d;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+input,
+select {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 6px;
+  margin-top: 8px;
+}
+label {
+  font-size: 12px;
+}
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+h2 {
+  font-weight: 500;
+}
+p {
+  line-height: 1.6;
+}
+:focus-visible {
+  outline: 3px solid #426cbd;
+  outline-offset: 3px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.sr-only:focus-visible {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  border: 3px solid currentColor;
+  border-radius: 6px;
+  display: inline-block;
+  position: relative;
+}
+.brand-mark:after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:before,
+  *:after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

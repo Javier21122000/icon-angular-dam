@@ -6,7 +6,8 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { drainRequest } from '../http/drain-request.js';
 import { DEFAULT_ERRORS, type ErrorResponseBody } from '../http/error-codes.js';
 
 /**
@@ -15,15 +16,26 @@ import { DEFAULT_ERRORS, type ErrorResponseBody } from '../http/error-codes.js';
  * - Le altre ricevono codice e messaggio italiano predefiniti per lo stato,
  *   così i messaggi interni (es. "Cannot GET /x") non arrivano al client.
  * - Gli errori imprevisti diventano 500 senza stack trace; il dettaglio va solo nei log.
+ * - Il corpo non letto della richiesta viene consumato prima di rispondere
+ *   (vedi drainRequest), così un upload rifiutato riceve comunque la risposta.
  */
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
+  /** @param maxDrainBytes byte non letti oltre i quali la connessione viene chiusa. */
+  constructor(private readonly maxDrainBytes = 32 * 1024 * 1024) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
+    const http = host.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
     const body = this.toBody(exception);
-    response.status(body.statusCode).json(body);
+    void drainRequest(request, this.maxDrainBytes).then((canRespond) => {
+      if (canRespond && !response.headersSent) {
+        response.status(body.statusCode).json(body);
+      }
+    });
   }
 
   private toBody(exception: unknown): ErrorResponseBody {

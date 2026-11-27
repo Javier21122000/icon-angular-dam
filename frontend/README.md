@@ -115,3 +115,96 @@ per gli errori recuperabili. Non anticipa le funzionalità della galleria.
   ritorno al login e messaggio di sessione scaduta. Non è una verifica del decorso
   reale del tempo o della scadenza server, che non è stata modificata.
 - Login a 390 px senza overflow orizzontale. Safari e Firefox non verificati.
+
+## Fasi frontend 2–3: archivio fotografico (verifica iniziale, superata dal collaudo API v1 sotto)
+
+Design system locale in `src/styles.scss`: gesso #f3f3f0, carta #fff,
+grafite #242522, testo secondario #686a63, bordi #d4d5ce. Helvetica Neue con
+fallback locali; nessun font remoto. Shell con navigazione laterale desktop,
+header compatto mobile, focus visibile e movimento ridotto. I riferimenti forniti
+sono ispirazione di composizione, senza riutilizzarne loghi o fotografie.
+
+`AssetService` segue il contratto documentato in PROGETTAZIONE: GET lista con
+page/limit/q/tag/status, GET dettaglio, POST multipart `file`, PATCH `{status}`.
+Il modulo asset non esisteva ancora nel backend al momento dell'implementazione:
+la compatibilità del DTO e degli URL media va confermata con Claude quando sarà
+implementato. Non sono state aggiunte API o modifiche backend.
+
+La coda usa al massimo due richieste XHR contemporanee, progressi misurati dagli
+eventi HTTP e stato elaborazione dopo la trasmissione. Successo solo dopo risposta
+HTTP positiva; nessuna progressione temporizzata. Errori isolati per file e visibili
+fino alla chiusura esplicita. Nessun retry automatico di upload per errori generici; fa eccezione il solo
+429 RATE_LIMITED documentato prima della ricezione del file (vedi sotto).
+Logout/scadenza eliminano la coda e annullano le richieste client: ciò non garantisce
+l'annullamento di un'elaborazione già avviata sul server. Ricaricare la lista prima
+di ripetere un upload incerto. Il refresh perde la coda in memoria.
+
+Galleria paginata con filtri nell'URL; dettaglio con canvas contain, metadati null
+esplicitamente non disponibili, revisione confermata solo dal server. URL media
+API privati caricati come blob con HttpClient e revocati alla distruzione, Bearer
+mai inserito negli URL. Nessuna chiamata AI, nessun asset dimostrativo in produzione.
+
+Verifica: build production, typecheck e 19 test passati. I test della coda e del
+contratto HTTP sono simulati e non attestano il funzionamento del backend asset.
+Browser Chromium: login reale riuscito e GET asset reale 404, mostrato come funzione
+non disponibile; layout senza overflow a 1280, 1920, 768 e 390 px. Upload, media e
+revisione reali rimangono da collaudare con gli endpoint implementati. Safari e
+Firefox non verificati. Le immagini fotografiche della galleria proverranno soltanto
+dalle risposte API, non da dati inventati.
+
+## Allineamento e collaudo API v1 — 27 novembre 2026
+
+Questa verifica sostituisce i limiti di integrazione riportati sopra. Contratto:
+`docs/API.md`. Il backend asset è ora disponibile e non è stato modificato.
+
+- DTO completi Summary/Detail; success upload soltanto con HTTP 201.
+- Tutti i file selezionati raggiungono la validazione del contenuto lato server,
+  indipendentemente dall'estensione. Errori file identificati per codice, con
+  messaggio pubblico del server per formato, dimensioni o immagine corrotta.
+- URL firmati assoluti usati invariati in img src, senza Bearer né blob; recupero
+  esplicito dell'immagine con ricaricamento lista/dettaglio in caso di errore.
+- capturedAt formattato come testo civile EXIF, inclusi i secondi: nessuna istanza
+  Date, DatePipe, UTC o conversione DST. createdAt mantiene il normale formato
+  della data di upload. Campi EXIF null restano Non disponibile.
+- page/limit/q/tag/status conservati nell'URL; selettore 12/24/48 per pagina,
+  limiti input coerenti e ritorno pagina precedente anche su pagina oltre il totale.
+
+### Risultati effettivi con Chromium e NestJS locali
+
+Immagini sintetiche create con Sharp in /tmp/icon-live-fixtures, senza foto personali.
+Caricate nel database/storage locale 15 immagini di test, lasciate disponibili
+per ispezione; nessuna cancellazione del catalogo effettuata.
+
+- Primo batch: 14 successi 201 e due rifiuti di formato 415; 16 eventi progress XHR
+  osservati con byte trasmessi e totale reali. Nessuna animazione simulata. In locale
+  i file piccoli possono completare il trasferimento in un solo evento.
+- Secondo batch: JPEG realmente troncato rifiutato 422; PNG con estensione .bin
+  accettato 201. Gli altri file proseguono e gli errori restano nella coda.
+- Thumbnail e preview caricate via URL firmati; GET media senza JWT 200;
+  firma alterata rifiutata con 403. Nessuna attesa della scadenza naturale degli URL.
+- JPEG EXIF orientamento 6 mostrato 1600 × 2400; data fotocamera
+  2025-03-30T02:30:00 mostrata 30/03/2025 02:30:00, invariata nel cambio DST;
+  marca/modello sintetici presenti, EXIF assenti sul PNG indicati correttamente.
+- Paginazione di 14 risultati in 12+2, ricerca nome, filtro stato APPROVED e
+  filtro tag inesistente in AND (risultato vuoto). Nessun tag positivo creato:
+  i test non integrano l'AI e il contratto non permette modificarli.
+- Approvazione riletta da API tornando alla galleria e riaprendo il dettaglio;
+  verificata anche reversibilità Scartata → Da rivedere.
+- Layout senza overflow orizzontale a 1440, 1280, 1920, 768 e 390 px;
+  screenshot desktop e mobile ispezionati. Safari e Firefox non eseguiti.
+- Typecheck, 21 test unitari e build production superati. I test unitari continuano
+  a usare HttpTestingController dichiarato; il collaudo browser sopra usa API reali.
+
+Nessuna chiamata AI, commit o push.
+
+### Upload: pausa per rate limit
+
+Su `429 RATE_LIMITED` la coda sospende i nuovi invii per i secondi indicati da
+`Retry-After`. Il file resta in attesa, senza essere contato come fallito, e viene
+riprovato automaticamente nella sua posizione. Le richieste già in corso possono
+terminare; selezionare altri file non aggira la pausa. Ulteriori 429 estendono la
+scadenza se necessario. Logout/scadenza sessione e distruzione del servizio annullano
+il timer. Header mancante o non valido: attesa prudente di 60 secondi; valore zero:
+attesa minima di un secondo. La UI comunica la pausa e l'ora prevista di ripresa.
+Test con HTTP simulato e timer controllato coprono ripresa dello stesso File,
+concorrenza, nuovi file durante pausa, estensione, logout, fallback e messaggio UI.

@@ -1,0 +1,100 @@
+<header class="page-heading">
+  <div>
+    <p class="section-label">Archivio fotografico</p>
+    <h1>Libreria<span class="heading-dot">.</span></h1>
+    <p>Seleziona, organizza, porta ogni scatto alla versione finale.</p>
+  </div>
+  @if (!loading() && !error()) {
+    <span class="count">{{ total() }} {{ total() === 1 ? 'fotografia' : 'fotografie' }}</span>
+  }
+</header>
+<app-upload-panel />
+<form class="filters" (ngSubmit)="filter()">
+  <label
+    >Nome file<input
+      maxlength="100"
+      name="q"
+      [(ngModel)]="q"
+      placeholder="Cerca una fotografia" /></label
+  ><label
+    >Stato<select name="status" [(ngModel)]="status">
+      <option value="">Tutti gli stati</option>
+      <option value="PENDING_REVIEW">Da rivedere</option>
+      <option value="APPROVED">Approvate</option>
+      <option value="REJECTED">Scartate</option>
+    </select></label
+  ><label
+    >Tag<input maxlength="50" name="tag" [(ngModel)]="tag" placeholder="Filtra per tag" /></label
+  ><label
+    >Per pagina<select name="limit" [(ngModel)]="limit">
+      <option [ngValue]="12">12</option>
+      <option [ngValue]="24">24</option>
+      <option [ngValue]="48">48</option>
+    </select></label
+  ><button type="submit">Applica filtri</button
+  ><button type="button" class="quiet" (click)="reset()">Azzera</button>
+</form>
+@if (loading()) {
+  <div class="state" role="status">
+    <span class="loading-mark"></span>
+    <h2>Caricamento fotografie</h2>
+    <p>Stiamo aprendo il tuo archivio.</p>
+  </div>
+} @else if (error()) {
+  <div class="state" role="alert">
+    <h2>Archivio non disponibile</h2>
+    <p>{{ error() }}</p>
+    <button (click)="load()">Riprova</button>
+  </div>
+} @else if (!items().length) {
+  <div class="state">
+    <span class="empty-frame" aria-hidden="true">＋</span>
+    <h2>
+      {{ q || tag || status ? 'Nessuna fotografia trovata' : 'Il prossimo scatto parte da qui.' }}
+    </h2>
+    <p>
+      {{
+        q || tag || status
+          ? 'Modifica i filtri per ampliare la ricerca.'
+          : 'Carica le fotografie dello shooting per iniziare la revisione.'
+      }}
+    </p>
+  </div>
+} @else {
+  <div class="gallery">
+    @for (asset of items(); track asset.id) {
+      <a
+        class="asset-card"
+        [routerLink]="['/assets', asset.id]"
+        [queryParams]="{
+          q: q || null,
+          tag: tag || null,
+          status: status || null,
+          page: page,
+          limit: limit,
+        }"
+        ><div class="image">
+          <app-asset-image
+            [url]="asset.thumbnailUrl"
+            [alt]="asset.originalName"
+            (renew)="load()"
+          /><span class="badge" [class.approved]="asset.status === 'APPROVED'">{{
+            labels[asset.status]
+          }}</span>
+        </div>
+        <div class="card-meta">
+          <strong>{{ asset.originalName }}</strong><span
+            >{{ asset.width }} × {{ asset.height }}</span
+          >
+        </div></a
+      >
+    }
+  </div>
+}
+@if (!loading() && !error() && total() > 0) {
+  <nav class="pagination" aria-label="Pagine fotografie">
+    <button [disabled]="page <= 1" (click)="filter(page - 1)">Precedente</button
+    ><span>Pagina {{ page }}</span
+    ><button [disabled]="page * limit >= total()" (click)="filter(page + 1)">Successiva</button>
+  </nav>
+}

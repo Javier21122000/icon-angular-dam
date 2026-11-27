@@ -17,11 +17,18 @@ export function configureApp(app: INestApplication): void {
 
   app.setGlobalPrefix('api');
   app.useGlobalPipes(createValidationPipe());
-  app.useGlobalFilters(new HttpExceptionFilter());
+  // margine di 1 MB oltre il limite di upload per le parti non-file del multipart
+  app.useGlobalFilters(
+    new HttpExceptionFilter(
+      config.get('MAX_UPLOAD_BYTES', { infer: true }) + 1024 * 1024,
+    ),
+  );
   app.enableCors({
     origin: config
       .get('FRONTEND_ORIGIN', { infer: true })
       .split(',')
       .map((o) => o.trim()),
+    // senza questo il browser nasconde Retry-After ad Angular nelle richieste cross-origin
+    exposedHeaders: ['Retry-After'],
   });
 }

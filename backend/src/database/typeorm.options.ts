@@ -1,6 +1,14 @@
+import pg from 'pg';
 import type { DataSourceOptions } from 'typeorm';
 import { entities } from './entities.js';
 import { migrations } from './migrations/index.js';
+
+/**
+ * `timestamp without time zone` (OID 1114) restituito come stringa, senza
+ * conversioni nel fuso del server. È usato solo per la data di scatto EXIF,
+ * che è l'ora locale della fotocamera e non ha un fuso affidabile.
+ */
+pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (value) => value);
 
 export interface DatabaseSettings {
   url: string;

@@ -6,19 +6,24 @@ import {
 } from '@nestjs/common';
 import { HttpExceptionFilter } from './http-exception.filter.js';
 
-function run(exception: unknown) {
+async function run(exception: unknown) {
   const json = vi.fn();
   const status = vi.fn().mockReturnValue({ json });
   const host = {
-    switchToHttp: () => ({ getResponse: () => ({ status }) }),
+    switchToHttp: () => ({
+      getRequest: () => ({ complete: true }),
+      getResponse: () => ({ status, headersSent: false }),
+    }),
   } as unknown as ArgumentsHost;
   new HttpExceptionFilter().catch(exception, host);
+  // la risposta parte dopo aver consumato il corpo della richiesta
+  await new Promise((resolve) => setImmediate(resolve));
   return { status: status.mock.calls[0][0], body: json.mock.calls[0][0] };
 }
 
 describe('HttpExceptionFilter', () => {
-  it('sostituisce i messaggi interni con quelli predefiniti', () => {
-    expect(run(new NotFoundException('Cannot GET /x'))).toEqual({
+  it('sostituisce i messaggi interni con quelli predefiniti', async () => {
+    expect(await run(new NotFoundException('Cannot GET /x'))).toEqual({
       status: 404,
       body: {
         statusCode: 404,
@@ -28,8 +33,8 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
-  it('mantiene codice e messaggio espliciti', () => {
-    const { body } = run(
+  it('mantiene codice e messaggio espliciti', async () => {
+    const { body } = await run(
       new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
         message: 'No.',
@@ -42,8 +47,8 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
-  it('inoltra details per gli errori di validazione', () => {
-    const { body } = run(
+  it('inoltra details per gli errori di validazione', async () => {
+    const { body } = await run(
       new BadRequestException({
         code: 'INVALID_INPUT',
         message: 'Dati non validi.',
@@ -53,8 +58,8 @@ describe('HttpExceptionFilter', () => {
     expect(body.details).toEqual(['a']);
   });
 
-  it('errori imprevisti: 500 senza dettagli interni', () => {
-    const { status, body } = run(new Error('segreto interno'));
+  it('errori imprevisti: 500 senza dettagli interni', async () => {
+    const { status, body } = await run(new Error('segreto interno'));
     expect(status).toBe(500);
     expect(body).toEqual({
       statusCode: 500,
