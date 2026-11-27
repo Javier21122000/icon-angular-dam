@@ -1,0 +1,27 @@
+import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { createValidationPipe } from './common/pipes/validation.pipe.js';
+import type { EnvironmentVariables } from './config/env.validation.js';
+
+/** Configurazione HTTP condivisa da main.ts e dai test e2e. */
+export function configureApp(app: INestApplication): void {
+  const config =
+    app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
+
+  if (config.get('TRUST_PROXY', { infer: true })) {
+    // un solo hop: il proxy della piattaforma di deploy
+    (app as NestExpressApplication).set('trust proxy', 1);
+  }
+
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(createValidationPipe());
+  app.useGlobalFilters(new HttpExceptionFilter());
+  app.enableCors({
+    origin: config
+      .get('FRONTEND_ORIGIN', { infer: true })
+      .split(',')
+      .map((o) => o.trim()),
+  });
+}

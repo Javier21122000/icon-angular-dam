@@ -1,0 +1,49 @@
+<main>
+  <a class="brand" routerLink="/">ICON</a>
+  <h1>Accedi</h1>
+  <p>Entra nel tuo spazio di lavoro fotografico.</p>
+  @if (auth.reason() === 'expired') {
+    <p role="status">La sessione è scaduta. Accedi di nuovo per continuare.</p>
+  }
+  <form [formGroup]="form" (ngSubmit)="submit()" [attr.aria-busy]="loading()" novalidate>
+    <label for="email">Email</label>
+    <input
+      id="email"
+      type="email"
+      formControlName="email"
+      autocomplete="username"
+      maxlength="254"
+      [readOnly]="loading()"
+      [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid"
+      aria-describedby="email-error"
+    />
+    <span id="email-error" class="field-error">
+      @if (form.controls.email.touched && form.controls.email.invalid) {
+        Inserisci un indirizzo email valido.
+      }
+    </span>
+    <label for="password">Password</label>
+    <input
+      id="password"
+      type="password"
+      formControlName="password"
+      autocomplete="current-password"
+      maxlength="128"
+      [readOnly]="loading()"
+      [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
+      aria-describedby="password-error"
+    />
+    <span id="password-error" class="field-error">
+      @if (form.controls.password.touched && form.controls.password.invalid) {
+        Inserisci la password (massimo 128 caratteri).
+      }
+    </span>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <button type="submit" [disabled]="loading()">
+      {{ loading() ? 'Accesso in corso…' : 'Accedi' }}
+    </button>
+  </form>
+  <a routerLink="/health">Verifica disponibilità del servizio</a>
+</main>

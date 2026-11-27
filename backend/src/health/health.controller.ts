@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { Public } from '../auth/decorators/public.decorator.js';
 
 @Controller('health')
 export class HealthController {
@@ -13,6 +14,7 @@ export class HealthController {
   constructor(private readonly dataSource: DataSource) {}
 
   /** Smoke test: nessun dettaglio sensibile nella risposta. */
+  @Public()
   @Get()
   async check() {
     try {

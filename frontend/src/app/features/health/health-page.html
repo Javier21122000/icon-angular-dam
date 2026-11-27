@@ -1,0 +1,20 @@
+<main>
+  <h1>ICON</h1>
+  <p>Verifica tecnica del collegamento API. Interfaccia provvisoria.</p>
+  <p role="status" aria-live="polite">
+    @switch (state()) {
+      @case ('loading') {
+        Verifica del backend in corso…
+      }
+      @case ('success') {
+        Backend raggiungibile. Database disponibile.
+      }
+      @case ('error') {
+        Verifica non riuscita. Controlla backend e configurazione API, poi riprova.
+      }
+    }
+  </p>
+  <button type="button" (click)="check()" [disabled]="state() === 'loading'">
+    Riprova verifica
+  </button>
+</main>

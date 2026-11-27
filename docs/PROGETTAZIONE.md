@@ -1,6 +1,6 @@
 # PROGETTAZIONE — ICON
 
-> Versione 0.2 · Progettazione iniziale
+> Versione 0.3 · Contratto di autenticazione approvato
 >
 > Progetto di Javier Torres. Il documento definisce l'architettura, il modello dati e le funzionalità previste per ICON. Il codice e la documentazione API aggiornata saranno la fonte di verità per ciò che è effettivamente implementato.
 >
@@ -257,8 +257,8 @@ Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT t
 | Metodo | Endpoint | Descrizione | Esito atteso |
 |---|---|---|---|
 | GET | `/api/health` | Smoke test servizio (nessun dettaglio sensibile) | 200 |
-| POST | `/api/auth/login` | `{email,password}` → `{accessToken,user}` | 200 |
-| GET | `/api/auth/me` | Identità dell'utente autenticato | 200 |
+| POST | `/api/auth/login` | `{email,password}` → `{accessToken,tokenType,expiresIn,user}` | 200 |
+| GET | `/api/auth/me` | Identità dell'utente autenticato (`{id,email,displayName}`) | 200 |
 | POST | `/api/assets` | Upload di un file nel campo multipart `file` | 201 |
 | GET | `/api/assets` | Galleria paginata, filtrata | 200 |
 | GET | `/api/assets/:id` | Dettaglio singolo asset | 200 |
@@ -267,6 +267,32 @@ Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT t
 | GET | `/api/assets/export.csv` | Export CSV dei propri asset | 200 |
 
 La rotta export viene dichiarata in modo da non essere confusa con `:id`. Per l'upload multiplo Angular usa più richieste `POST /api/assets`, isolando gli errori.
+
+## Contratto autenticazione (approvato)
+
+Tutte le rotte richiedono il JWT per default; sono pubbliche soltanto `GET /api/health` e `POST /api/auth/login`.
+
+`POST /api/auth/login`: l'email viene normalizzata (spazi esterni rimossi, minuscolo) prima della validazione; i campi non previsti vengono rifiutati.
+
+```json
+{ "email": "demo@example.com", "password": "..." }
+```
+
+```json
+{
+  "accessToken": "<jwt>",
+  "tokenType": "Bearer",
+  "expiresIn": 3600,
+  "user": { "id": "uuid", "email": "demo@example.com", "displayName": "Operatore demo" }
+}
+```
+
+- `expiresIn`: durata del token in secondi (`JWT_EXPIRES_IN`, default 3600). Nessun refresh token nell'MVP: alla scadenza il frontend richiede un nuovo login.
+- `400 INVALID_INPUT` per dati non validi, campi extra o JSON malformato.
+- `401 INVALID_CREDENTIALS` ("Email o password non corrette."), identico per email inesistente e password errata, con tempi di risposta uniformi.
+- `429 RATE_LIMITED` oltre `LOGIN_RATE_LIMIT` tentativi per IP nella finestra `LOGIN_RATE_WINDOW_SECONDS` (default 5 ogni 60 s, poi blocco per una finestra), con header `Retry-After` in secondi.
+
+`GET /api/auth/me`: restituisce `{id,email,displayName}`, la stessa forma di `user` nel login. `401 UNAUTHORIZED` se il token manca, non è valido, è scaduto o appartiene a un utente non più esistente: il frontend torna al login.
 
 Query galleria: `page` (default 1), `limit` (default 24, massimo 100), `status`, `tag`, opzionale `q` per il nome del file. Ordinamento stabile: data di caricamento decrescente, ID come spareggio. I filtri si combinano con AND. Tag confrontati in forma normalizzata.
 
@@ -293,14 +319,16 @@ Risposta di errore prevista:
 }
 ```
 
-Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `404 ASSET_NOT_FOUND`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FORMAT`, `422 INVALID_IMAGE`, `429 RATE_LIMITED`, `503 SERVICE_UNAVAILABLE`. La UI mappa le condizioni in testo chiaro e azioni consentite; non mostra stack trace. L'API verifica sempre l'appartenenza della risorsa all'utente autenticato.
+Gli errori di validazione (`INVALID_INPUT`) aggiungono `details: string[]` con l'elenco dei problemi. Il frontend si basa su `code`, non sul testo di `message`.
+
+Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENTIALS`, `404 NOT_FOUND` (rotta inesistente), `404 ASSET_NOT_FOUND`, `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FORMAT`, `422 INVALID_IMAGE`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`, `503 SERVICE_UNAVAILABLE`. La UI mappa le condizioni in testo chiaro e azioni consentite; non mostra stack trace. L'API verifica sempre l'appartenenza della risorsa all'utente autenticato.
 
 ---
 
 # SICUREZZA E RISERVATEZZA
 
 - Login protetto con bcrypt, JWT di durata limitata e guard NestJS sulle API private.
-- Rate limit ragionevole per login, upload e analisi; limiti di risorse e concorrenza.
+- Rate limit ragionevole per login, upload e analisi; limiti di risorse e concorrenza. Il login è limitato per IP (contatori in memoria, adeguati a una singola istanza); dietro il proxy della piattaforma di deploy impostare `TRUST_PROXY=true`, altrimenti tutti i client condividerebbero l'IP del proxy.
 - Validazione DTO globale con whitelist; validazione dei file anche sul server.
 - CORS limitato agli origin frontend autorizzati. HTTPS online.
 - Sessione frontend gestita con token in memoria e nuova autenticazione a scadenza/refresh, salvo scelta motivata di cookie HttpOnly con protezioni CSRF appropriate.
@@ -310,7 +338,7 @@ Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `404 ASSET_NOT_FOUND
 - Esportazione CSV con escaping corretto di separatori, virgolette e newline; neutralizzare celle che potrebbero essere interpretate come formule da Excel.
 - Usare dati sintetici o di cui si disponga dei necessari diritti negli ambienti dimostrativi. Applicare criteri di accesso, conservazione e cancellazione appropriati agli asset gestiti.
 
-File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `AI_API_KEY`, `AI_MODEL`, `MAX_UPLOAD_BYTES`, `MAX_IMAGE_PIXELS`, `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
+File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET` (almeno 32 caratteri), `JWT_EXPIRES_IN`, `BCRYPT_ROUNDS`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`, `TRUST_PROXY`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `DEMO_DISPLAY_NAME`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `AI_API_KEY`, `AI_MODEL`, `MAX_UPLOAD_BYTES`, `MAX_IMAGE_PIXELS`, `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
 
 ---
 
@@ -430,7 +458,7 @@ Regole da riportare in `AGENTS.md` e nelle istruzioni Claude/Copilot:
 
 # STATO DEL PROGETTO
 
-DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale.
+DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest.
 
 DA IMPLEMENTARE: tutte le funzionalità e i test della roadmap. Nessun gate di implementazione è dichiarato superato in questo documento.
 

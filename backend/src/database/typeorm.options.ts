@@ -1,4 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
+import { entities } from './entities.js';
+import { migrations } from './migrations/index.js';
 
 export interface DatabaseSettings {
   url: string;
@@ -39,7 +41,7 @@ export function buildTypeOrmOptions(
     ssl: buildSsl(settings),
     synchronize: false,
     migrationsRun: false,
-    entities: [`${import.meta.dirname}/../**/*.entity.{ts,js}`],
-    migrations: [`${import.meta.dirname}/migrations/*.{ts,js}`],
+    entities,
+    migrations,
   };
 }
