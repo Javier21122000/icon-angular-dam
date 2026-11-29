@@ -1,8 +1,8 @@
 # PROGETTAZIONE — ICON
 
-> Versione 0.10 · Download dell’originale · Rinomina ed eliminazione · Ricerca parziale ed export esteso · AI multi-provider (Groq, OpenRouter) · Contratto API in `docs/API.md`, deploy in `docs/DEPLOY.md`
+> Versione 1.0 (release del 29 novembre 2026, online su Render) · Sessione con cookie HttpOnly e CSRF · Servizio unico Angular + NestJS · AI con Groq e Zero Data Retention · Contratto API in `docs/API.md` (v1.7), deploy in `docs/DEPLOY.md`
 >
-> Progetto di Javier Torres. Il documento definisce l'architettura, il modello dati e le funzionalità previste per ICON. Il codice e la documentazione API aggiornata saranno la fonte di verità per ciò che è effettivamente implementato.
+> Progetto di Javier Torres. Il documento definisce l'architettura, il modello dati e le decisioni di ICON. Per ciò che è effettivamente implementato la fonte di verità sono il codice e `docs/API.md`; panoramica e demo nel [README](../README.md).
 >
 > Repository: `icon-angular-dam`.
 
@@ -45,31 +45,31 @@ La prima versione privilegia la gestione degli asset fotografici e l'affidabilit
 - Multer tramite gli interceptor NestJS per l'upload multipart.
 - Sharp per decodifica, dimensioni, orientamento e ridimensionamento delle immagini.
 - Exifr per EXIF.
-- SDK OpenAI-compatibile oppure client HTTP Node per OpenRouter; validazione strutturata della risposta.
-- Swagger/OpenAPI per il contratto REST (senza credenziali reali).
+- Client HTTP con `fetch` nativo verso API compatibili OpenAI (Groq, OpenRouter), senza SDK; validazione strutturata della risposta.
+- Contratto REST documentato a mano in `docs/API.md` (Swagger/OpenAPI previsto inizialmente, non adottato).
 - Vitest e Supertest per test unitari e di integrazione; oxlint per il linting (default dello scaffold NestJS 12, progetto ESM).
 
 ## Frontend
 
 - Angular e TypeScript, componenti standalone e Angular Router.
 - Reactive Forms, HttpClient con eventi XHR per gli upload, RxJS per la coda.
-- SCSS e componenti Angular Material/CDK scelti in base alle necessità, senza eccessive dipendenze.
-- Lucide Angular per icone coerenti.
-- Playwright per i flussi end-to-end; test del framework e build production.
+- SCSS e componenti propri, senza librerie di componenti (Angular Material/CDK non adottati).
+- Icone SVG proprie, in un unico componente (`shared/icon.ts`).
+- Vitest con jsdom per i test unitari; collaudi end-to-end nel browser con `playwright-cli` e axe-core, su API reali e fixture sintetiche.
 
 ## Database e storage
 
-- PostgreSQL locale (Docker Compose oppure installazione esistente).
+- PostgreSQL locale (installazione esistente); in produzione Supabase PostgreSQL 17 tramite Session Pooler con TLS verificato.
 - TypeORM migrations; schema versionato. `synchronize: false` negli ambienti persistenti.
 - Storage separato dal database per originali, thumbnail e preview. In locale filesystem escluso da Git; online bucket privato persistente.
-- Prima ipotesi di deploy gratuito: Render per frontend e API, Supabase PostgreSQL e Storage. Confermare limiti e disponibilità nella fase di smoke test. Railway è l'alternativa.
+- Deploy gratuito adottato: un unico Web Service Render che serve frontend e API, Supabase PostgreSQL e Storage privato.
 
 ## Strumenti
 
 - VS Code, Git, GitHub, Postman/Bruno, PostgreSQL client (ad esempio pgAdmin).
 - Claude Code, Codex, Copilot e ChatGPT, con responsabilità separate.
 
-Le versioni esatte saranno registrate nei rispettivi `package.json` e nel README dopo l'inizializzazione. Non sono richiesti NgRx, Redis, WebSockets o un framework 3D.
+Versioni adottate: Angular 22, NestJS 12, TypeORM 1, Sharp 0.35, Node.js 24; i valori esatti sono nei rispettivi `package.json`. Non sono richiesti NgRx, Redis, WebSockets o un framework 3D.
 
 ---
 
@@ -89,7 +89,7 @@ Angular non accede direttamente a PostgreSQL e non conserva segreti di storage o
 
 I moduli principali sono `AuthModule`, `UsersModule`, `AssetsModule`, `StorageModule` e `AiModule`. I controller ricevono e validano DTO, i servizi implementano i casi d'uso, i repository accedono ai dati. Le entità TypeORM non vengono esposte direttamente.
 
-## Struttura proposta
+## Struttura del repository
 
 ```text
 icon-angular-dam/
@@ -101,21 +101,27 @@ icon-angular-dam/
       storage/
       ai/
       common/
+      config/
       database/
+      frontend/      # servizio del build Angular in produzione
+      health/
+    test/            # end-to-end
   frontend/
     src/app/
       core/
       features/auth/
       features/assets/
       shared/
+    qa/              # report e screenshot dei collaudi
   docs/
-    PROGETTAZIONE.md
+    PROGETTAZIONE.md, API.md, DEPLOY.md, AI-VALUTAZIONE.md
+  render.yaml
   .gitignore
   AGENTS.md
   README.md
 ```
 
-I dettagli delle sottocartelle saranno stabiliti in base agli scaffold ufficiali. Entrambi i progetti mantengono script e dipendenze indipendenti.
+Entrambi i progetti mantengono script e dipendenze indipendenti; in produzione vengono compilati insieme da `render.yaml`.
 
 ---
 
@@ -339,7 +345,7 @@ Il CSV contiene nome file, tag, descrizione e stato degli asset dell'utente ed �
 
 # CONTROLLER ED ENDPOINT REST
 
-Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT in un cookie di sessione HttpOnly per il browser (con token CSRF nell'header `X-CSRF-Token` sulle modifiche), oppure nell'header `Authorization: Bearer <token>` per i client non-browser. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è da approvare prima che gli agenti lavorino in parallelo.
+Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT in un cookie di sessione HttpOnly per il browser (con token CSRF nell'header `X-CSRF-Token` sulle modifiche), oppure nell'header `Authorization: Bearer <token>` per i client non-browser. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è stato approvato prima del lavoro in parallelo degli agenti ed è versionato in `docs/API.md`.
 
 **Il contratto dettagliato e implementato (fasi 1–5) è in [API.md](API.md)**, che è il riferimento per il frontend. Questa sezione ne riassume le scelte.
 
@@ -560,7 +566,7 @@ Ogni fase viene integrata soltanto dopo la verifica delle funzionalità e l'anal
 
 README: descrizione del progetto, stack, architettura, funzionalità, prerequisiti, avvio locale, migrazioni e seed, configurazione AI, deploy, scelte tecniche, limiti noti e test. Nessun segreto o asset riservato.
 
-La documentazione tecnica in `docs/` descrive l'architettura e le decisioni significative. Swagger documenta il contratto REST effettivo. Eventuali demo, screenshot e materiali illustrativi utilizzano dati pubblicabili e non espongono credenziali.
+La documentazione tecnica in `docs/` descrive l'architettura e le decisioni significative. `docs/API.md` documenta il contratto REST effettivo. Eventuali demo, screenshot e materiali illustrativi utilizzano dati pubblicabili e non espongono credenziali.
 
 ---
 
@@ -587,8 +593,10 @@ Regole da riportare in `AGENTS.md` e nelle istruzioni Claude/Copilot:
 
 # STATO DEL PROGETTO
 
-DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest. Contratto asset (upload, galleria, dettaglio, stati, URL firmati delle immagini) approvato e documentato in `docs/API.md`. Contratto di analisi AI ed export CSV documentato in `docs/API.md`, in attesa di approvazione.
+Aggiornato al 29 novembre 2026. Sviluppo funzionale concluso e congelato.
 
-DA IMPLEMENTARE: tutte le funzionalità e i test della roadmap. Nessun gate di implementazione è dichiarato superato in questo documento.
+IMPLEMENTATO E ONLINE: requisiti R1–R8 dell'MVP e funzionalità aggiuntive (cartelle, selezione multipla, rinomina, eliminazione con outbox, export esteso, viewer degli originali, guida rapida e menu Aiuto). Contratto `docs/API.md` v1.7. Sessione con cookie HttpOnly, `Secure`, `SameSite=Strict` e CSRF. Servizio unico su Render (piano Free) con Supabase PostgreSQL e bucket privato, analisi AI con Groq e Zero Data Retention. Verifiche in produzione descritte in `docs/DEPLOY.md`.
 
-DA CONFERMARE: versione definitiva delle dipendenze, modello AI per la produzione con immagini riservate (ZDR e `deny` richiedono un modello a pagamento),  primo deploy reale su Render e Supabase, configurazione di storage e deploy, priorità delle evoluzioni successive.
+DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, migrazioni scritte a mano, Groq come unico provider in produzione senza fallback (il fallback OpenRouter resta disponibile nel codice per modelli con endpoint ZDR).
+
+LIMITI E EVOLUZIONI: elencati nel [README](../README.md#limiti-attuali) (sessione senza revoca lato server, chiave Supabase legacy da migrare entro il 2027, un solo utente demo, piani gratuiti).

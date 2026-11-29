@@ -1,7 +1,8 @@
 # ICON — frontend
 
 Angular 22.3, TypeScript strict, componenti standalone, routing lazy, SCSS e
-HttpClient XHR. Contratto implementato: [API REST v1.6](../docs/API.md).
+HttpClient XHR. Contratto implementato: [API REST v1.7](../docs/API.md).
+Panoramica del progetto e demo online: [README principale](../README.md).
 
 ## Avvio e configurazione
 
@@ -75,8 +76,8 @@ configurazione: allineare MAX_UPLOAD_BYTES nei due ambienti di deploy.
   selezione e densità. Nessuna persistenza dei dati di selezione in localStorage.
 - Esporta apre un dialogo con sette ambiti REST 1.4: archivio, filtri applicati,
   selezione, ultime N (1–10.000) o singolo stato di revisione. GET per filtri/latest;
-  POST con ids per la selezione. Mai page/limit nell'export. HttpClient con Bearer,
-  blob invariato, filename da Content-Disposition e conteggio da X-Export-Count;
+  POST con ids per la selezione. Mai page/limit nell'export. HttpClient con il cookie
+  di sessione (e il token CSRF sulla POST), blob invariato, filename da Content-Disposition e conteggio da X-Export-Count;
   avviso se alcuni ID selezionati vengono omessi dal server.
 - Upload principale sempre visibile. Coda nel flusso della pagina, riducibile;
   riepilogo trasferimento ponderato sui byte dei file non falliti. Se un progresso
@@ -109,13 +110,16 @@ con fixture sintetiche generate localmente: [istruzioni](DEPLOY.md).
 
 [Resoconto del 28 novembre 2026, risultati e schermate](qa/2026-11-28/REPORT.md).
 Nel collaudo iniziale il provider reale restituiva AI_NO_COMPATIBLE_PROVIDER: il frontend
-mostra l'errore, ma non è verificata un'analisi reale riuscita. Il percorso di
-successo e l'aggiornamento di tag/descrizione sono coperti da test HTTP simulati.
+mostrava l'errore. Il percorso di successo e l'aggiornamento di tag/descrizione sono
+coperti da test HTTP simulati e, dal 29 novembre 2026, verificati in produzione con
+Groq su una fotografia sintetica ([smoke test](../docs/DEPLOY.md#6-verifiche-dopo-il-deploy-smoke-test)).
 
 ## Deploy
 
-Build statico in `dist/icon/browser`, con rewrite SPA e configurazione API esplicita:
-[DEPLOY.md](DEPLOY.md). Nessun deploy, commit o push eseguito.
+In produzione il build `dist/icon/browser` è servito dal backend NestJS sullo stesso
+dominio dell'API, in un unico Web Service Render: https://icon-o34c.onrender.com.
+Build e configurazione: [DEPLOY.md](DEPLOY.md); procedura completa:
+[docs/DEPLOY.md](../docs/DEPLOY.md).
 
 ## Art direction definitiva
 
@@ -251,3 +255,22 @@ pendenti sono cancellati alla distruzione del componente.
 
 Verifica: 40 test mirati nelle suite photo-viewer, original-viewer, manual-qa e
 gallery-polish (HTTP simulato), build superata; nessun intervento backend.
+
+## Guida rapida, menu Aiuto e tastiera nel viewer
+
+- **Guida rapida**: cinque passaggi in popover non modali sugli elementi reali della
+  libreria (upload, analisi AI e metadati, ricerca e filtri, Review Workspace,
+  selezione ed export). Si apre al primo accesso alla libreria e si riapre dal menu
+  Aiuto; Salta, Termina ed Esc salvano solo la preferenza di completamento
+  (`icon.onboarding.completed` in localStorage, per browser).
+- **Menu Aiuto** nella barra superiore: Guida rapida, Scorciatoie da tastiera e
+  Informazioni (formati, limite di upload letto dalla configurazione, limiti di export),
+  mostrate nel pannello stesso, senza pagine aggiuntive.
+- **Tastiera nel viewer**: ArrowLeft/ArrowRight funzionano a viewer aperto anche quando
+  il focus è sul documento (un controllo disabilitato durante il caricamento cede il
+  focus al dialog e lo riprende quando torna attivo), dopo zoom, pan, Adatta, 1:1 e
+  cambio Anteprima/Originale. Una sola navigazione per pressione: il viewer ferma la
+  propagazione verso il dettaglio.
+
+Codice in `features/assets/onboarding-tour.ts`, `help-menu.ts` e `photo-viewer.ts`,
+con test dedicati.

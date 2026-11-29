@@ -2,6 +2,10 @@
 
 > Registro delle verifiche reali del provider AI. Sono state usate solo immagini **sintetiche**: disegni vettoriali generati da `npm run ai:smoke` e quadrati di colore uniforme. Nessuna fotografia reale o riservata è stata inviata.
 
+## Decisione finale (release del 29 novembre 2026)
+
+In produzione ICON usa **solo Groq** (`qwen/qwen3.8-27b`) con **Zero Data Retention attivata** nella console Groq (Data Controls), `AI_REQUIRE_ZDR=true`, `AI_DATA_COLLECTION=deny` e **nessun fallback**. Il piano resta gratuito: la ZDR di Groq è disponibile a tutti i clienti. I modelli OpenRouter gratuiti valutati sotto non hanno endpoint ZDR e sono quindi esclusi per le fotografie riservate; il fallback resta disponibile nel codice per un eventuale modello con endpoint ZDR. Verifica in produzione con un'immagine sintetica: analisi completata, tag e descrizione coerenti ([DEPLOY.md](DEPLOY.md#6-verifiche-dopo-il-deploy-smoke-test)). Le voci seguenti sono il registro cronologico che ha portato a questa scelta.
+
 ## 29 novembre 2026 — Groq `qwen/qwen3.8-27b` e confronto con Nemotron
 
 **Configurazione**:

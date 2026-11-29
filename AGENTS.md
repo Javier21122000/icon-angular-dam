@@ -1,6 +1,6 @@
 # AGENTS.md — ICON
 
-Regole di collaborazione per tutti gli agenti AI (Claude Code, Codex, GitHub Copilot, ChatGPT) che lavorano su questo repository. Il progetto è descritto in [docs/PROGETTAZIONE.md](docs/PROGETTAZIONE.md); il codice e Swagger sono la fonte di verità per ciò che è implementato.
+Regole di collaborazione per tutti gli agenti AI (Claude Code, Codex, GitHub Copilot, ChatGPT) che lavorano su questo repository. Il progetto è descritto in [docs/PROGETTAZIONE.md](docs/PROGETTAZIONE.md); il codice e [docs/API.md](docs/API.md) sono la fonte di verità per ciò che è implementato.
 
 ## Ruoli
 

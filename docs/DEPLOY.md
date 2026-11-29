@@ -2,7 +2,7 @@
 
 > Guida alla messa online di ICON su **Render** (un unico Web Service gratuito), con **PostgreSQL** e **Storage privato** su **Supabase** e analisi AI con **Groq**.
 >
-> La configurazione è pronta: [`render.yaml`](../render.yaml), il provider `supabase` dello storage, la sessione con cookie HttpOnly e i controlli di produzione. Questa guida non è ancora stata eseguita su account reali. I limiti dei piani gratuiti vanno confermati al momento del deploy, perché possono cambiare. Tutti i servizi indicati si usano con piani gratuiti: nessun passo richiede un metodo di pagamento.
+> Procedura eseguita il 29 novembre 2026: ICON è online su https://icon-o34c.onrender.com, con le verifiche del passo 6 superate. I passi riportano anche gli inconvenienti incontrati durante il deploy reale. I limiti dei piani gratuiti vanno riconfermati, perché possono cambiare. Tutti i servizi indicati si usano con piani gratuiti: nessun passo richiede un metodo di pagamento.
 
 ## Architettura online
 
@@ -49,7 +49,12 @@ Ordine consigliato: Supabase (1–2), Groq (3), migrazioni e utente (4), Render 
 
 ### 1. Supabase: progetto e database
 
-1. Crea un progetto e scegli la stessa area del servizio Render (es. `eu-central-1` per Frankfurt). Annota la password del database in un gestore di password.
+1. Crea un progetto (piano Free) e scegli la **regione specifica** uguale a quella del servizio Render: *Need a specific region? → Central EU (Frankfurt) eu-central-1*. Nella stessa schermata:
+   - **Database password**: solo lettere e numeri, almeno 32 caratteri. Caratteri come `@ : / ? & % #` andrebbero codificati nella connection string. Salvala in un gestore di password.
+   - **Enable Data API**: **disattivata**. ICON non la usa, e con le impostazioni predefinite esporrebbe le tabelle dello schema `public` (anche `users`) all'API pubblica.
+   - **Enable RLS on new tables automatically**: attiva, come protezione in più. ICON si connette come proprietario delle tabelle e non è limitato dalla RLS.
+   - Dopo la creazione, in *Database → Settings → SSL configuration* attiva **Enforce SSL on incoming connections**.
+   - Non attivare l'add-on IPv4 dedicato, che è a pagamento: il Session Pooler (punto 2) è gratuito.
 2. **Connection string**: in *Connect*, usa il **Session pooler**, porta `5432`, in questa forma:
    ```
    postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
@@ -69,11 +74,12 @@ Ordine consigliato: Supabase (1–2), Groq (3), migrazioni e utente (4), Render 
 
 ### 2. Supabase: bucket privato
 
-1. In *Storage → New bucket* crea `icon-assets` con **Public bucket disattivato**. Facoltativo: un limite di dimensione per file pari a `MAX_UPLOAD_BYTES` (20 MB con `render.yaml`).
+1. In *Storage → New bucket* crea `icon-assets` con **Public bucket disattivato**. Lascia vuoti il limite di dimensione e i tipi MIME: Supabase esprime il limite in MB decimali (20 MB = 20.000.000 byte), meno dei 20 MiB accettati dall'API, e l'API salva anche anteprime WebP. I controlli di peso e formato li fa l'API.
 2. Non servono policy RLS. L'API usa la chiave `service_role`, che opera lato server; il browser non riceve mai credenziali del bucket.
-3. In *Project Settings → API* copia:
+3. In *Project Settings → API Keys* copia:
    - `SUPABASE_URL`: `https://<ref>.supabase.co`;
-   - `SUPABASE_SERVICE_ROLE_KEY`: la chiave **service_role**, non la anon. È un segreto: va solo su Render.
+   - `SUPABASE_SERVICE_ROLE_KEY`: la chiave **legacy `service_role`** (*View legacy API keys → Reveal*), non la anon. È un segreto: va solo su Render.
+   - Non usare le nuove chiavi `sb_secret_…`: ICON invia la chiave anche come `Authorization: Bearer`, e Supabase sconsiglia di farlo con chiavi che non sono JWT. Le chiavi legacy saranno ritirate nei primi mesi del 2027: prima di allora serve un piccolo adeguamento del client storage. Non disattivare "JWT-based API keys".
 
 ### 3. Groq: chiave e Zero Data Retention
 
@@ -108,7 +114,9 @@ DEMO_EMAIL='demo@<dominio>' DEMO_PASSWORD='<password robusta>' npm run seed:prod
 ```
 
 - Le variabili `export` valgono solo per quella finestra del terminale: chiudila alla fine. Non salvare la connection string in file del repository.
-- Il seed è idempotente: non modifica un utente già esistente, nemmeno la password.
+- `data-source` carica anche il `backend/.env` di **sviluppo** per le variabili non esportate: ogni variabile di produzione dimenticata verrebbe presa da lì (per esempio la password demo locale). Esporta tutte quelle usate oppure lancia i comandi da una cartella senza `.env`.
+- Se tieni le variabili in un file temporaneo fuori dal repository, caricalo con la shell (`set -a; . file; set +a`) e non copiarne le righe a mano su Render: apici e virgolette fanno parte della sintassi della shell, non del valore.
+- Il seed è idempotente: non modifica un utente già esistente, nemmeno la password. Per cambiarla serve un aggiornamento esplicito di `users.password_hash` con bcrypt a costo 12, nella stessa transazione e senza toccare ID e dati.
 - La password demo non va scritta nel README né nei materiali pubblici.
 - In produzione non usare `migration:revert` senza un backup e una verifica dell'impatto.
 - Non applicare migrazioni prodotte da `migration:generate` senza revisione: eliminerebbero indici e vincoli e ricreerebbero `captured_at`, perdendo le date di scatto. Dettagli in [PROGETTAZIONE.md](PROGETTAZIONE.md#database-e-storage--sviluppo-e-deploy).
@@ -128,7 +136,8 @@ DEMO_EMAIL='demo@<dominio>' DEMO_PASSWORD='<password robusta>' npm run seed:prod
    | `GROQ_API_KEY` | passo 3 |
    | `GROQ_ZDR_ENABLED` | `true` solo con ZDR attiva, altrimenti `false` (passo 3) |
 
-   - L'URL `onrender.com` si conosce dopo la creazione del servizio. Se non è ancora noto, crea il blueprint, copia l'URL dalla pagina del servizio, aggiorna le due variabili e solo dopo avvia il deploy.
+   - `DATABASE_URL` va incollata **senza apici né spazi**. Errori visti nei log: `DATABASE_URL deve iniziare con postgres:// o postgresql://` (apici o testo in più) e `password authentication failed for user "postgres"` (password sbagliata).
+   - L'URL `onrender.com` si conosce solo dopo la creazione, e *Deploy Blueprint* avvia subito il primo deploy. Inserisci un valore `https://` provvisorio; poi copia l'URL dalla pagina del servizio, aggiornalo in `PUBLIC_API_URL` e `FRONTEND_ORIGIN` (*Environment → Edit*) e scegli *Save, rebuild, and deploy*. Con l'URL sbagliato login e immagini non funzionano.
    - `JWT_SECRET` e `MEDIA_URL_SECRET` li genera Render. Non vanno cambiati senza motivo: cambiare `JWT_SECRET` chiude tutte le sessioni.
 3. Il build, definito in `render.yaml`, esegue dalla radice del repository:
    ```bash
@@ -251,7 +260,8 @@ Per il collaudo usa solo immagini sintetiche o pubblicabili. Carica materiale ri
 - **Render Free**:
   - il servizio si sospende dopo circa 15 minuti senza traffico, e il risveglio richiede tempo;
   - 512 MB di RAM: per questo i limiti di upload e di pixel sono ridotti;
-  - ore di esecuzione e minuti di build mensili limitati: un solo servizio li consuma una volta sola;
+  - ore di esecuzione e minuti di build mensili limitati e **condivisi tra i servizi dello stesso workspace**: un solo servizio per ICON li consuma una volta sola, ma altri progetti nello stesso workspace li riducono (al superamento i servizi vengono sospesi, senza addebiti);
+  - un progetto Render (*New → Project*) organizza i servizi ma non separa quote né piano, che restano del workspace;
   - il filesystem non è persistente, e per questo lo storage locale è bloccato in produzione.
 - **Supabase Free**:
   - quote ridotte di database e storage;
