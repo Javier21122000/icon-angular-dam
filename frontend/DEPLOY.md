@@ -1,6 +1,6 @@
 # Deploy del frontend ICON
 
-Nessuna pubblicazione è stata eseguita. In produzione il frontend **non** è un
+Online dal 29 novembre 2026 su https://icon-o34c.onrender.com. In produzione il frontend **non** è un
 sito statico separato: il build Angular viene servito dal backend NestJS sullo
 stesso dominio dell'API (Angular su `/`, API su `/api`). Procedura completa e
 `render.yaml`: [docs/DEPLOY.md](../docs/DEPLOY.md).
