@@ -22,4 +22,3 @@ Application bundle generation complete. [2.803 seconds] - 2026-11-29T13:18:36.61
       Tests  63 passed (63)
    Start at  14:18:36
    Duration  1.86s (environment 56%, setup 21%, tests 9%, transform 8%, import 6%)
-

@@ -9,4 +9,3 @@
 
 > icon@0.0.0 typecheck
 > ngc --noEmit -p tsconfig.app.json
-

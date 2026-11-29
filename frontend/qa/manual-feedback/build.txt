@@ -33,4 +33,3 @@ chunk-demrDkwf.js   | -             | 216 bytes |               216 bytes
 Application bundle generation complete. [3.410 seconds] - 2026-11-29T13:18:37.186Z
 
 Output location: <repo>/frontend/dist/icon
-
