@@ -8,6 +8,7 @@ import type { DataSource } from 'typeorm';
 import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { reply, startFakeAiProvider } from './support/fake-ai-provider.js';
 import { jpegWithExif, plainPng } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 const QUOTA = {
   'x-ratelimit-limit-requests': '1000',
@@ -78,11 +79,11 @@ describe('AI multi-provider (e2e, PostgreSQL reale, Groq e OpenRouter simulati)'
       displayName: 'A',
       bcryptRounds: 4,
     });
-    token = (
+    token = sessionToken(
       await http()
         .post('/api/auth/login')
-        .send({ email: 'a@example.com', password: 'password-demo-sicura' })
-    ).body.accessToken;
+        .send({ email: 'a@example.com', password: 'password-demo-sicura' }),
+    );
   });
 
   afterAll(async () => {

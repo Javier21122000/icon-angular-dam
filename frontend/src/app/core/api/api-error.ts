@@ -9,6 +9,7 @@ export function apiErrorMessage(error: unknown, login = false): string {
     typeof error.error.message === 'string'
   )
     return error.error.message;
+  if (code === 'CSRF_INVALID') return 'Sessione non verificata. Ricarica la pagina e riprova.';
   if (code === 'INVALID_MEDIA_URL')
     return 'URL immagine scaduto. Ricarica la lista o il dettaglio.';
   if (code === 'IMAGE_TOO_LARGE') return 'L’immagine supera il limite di pixel consentito.';

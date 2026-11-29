@@ -339,7 +339,7 @@ Il CSV contiene nome file, tag, descrizione e stato degli asset dell'utente ed �
 
 # CONTROLLER ED ENDPOINT REST
 
-Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT tramite header `Authorization: Bearer <token>`. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è da approvare prima che gli agenti lavorino in parallelo.
+Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT in un cookie di sessione HttpOnly per il browser (con token CSRF nell'header `X-CSRF-Token` sulle modifiche), oppure nell'header `Authorization: Bearer <token>` per i client non-browser. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è da approvare prima che gli agenti lavorino in parallelo.
 
 **Il contratto dettagliato e implementato (fasi 1–5) è in [API.md](API.md)**, che è il riferimento per il frontend. Questa sezione ne riassume le scelte.
 
@@ -364,7 +364,7 @@ La rotta export viene dichiarata in modo da non essere confusa con `:id`. Per l'
 
 ## Contratto autenticazione (approvato)
 
-Tutte le rotte richiedono il JWT per default; sono pubbliche soltanto `GET /api/health` e `POST /api/auth/login`.
+Tutte le rotte richiedono il JWT per default; sono pubbliche soltanto `GET /api/health`, `POST /api/auth/login` e `POST /api/auth/logout`. Dalla versione 1.7 del contratto il JWT del browser viaggia solo nel cookie HttpOnly (vedi [Sessione del browser](#sessione-del-browser-release)).
 
 `POST /api/auth/login`: l'email viene normalizzata (spazi esterni rimossi, minuscolo) prima della validazione; i campi non previsti vengono rifiutati.
 
@@ -374,19 +374,33 @@ Tutte le rotte richiedono il JWT per default; sono pubbliche soltanto `GET /api/
 
 ```json
 {
-  "accessToken": "<jwt>",
-  "tokenType": "Bearer",
+  "csrfToken": "<token CSRF>",
   "expiresIn": 3600,
   "user": { "id": "uuid", "email": "demo@example.com", "displayName": "Operatore demo" }
 }
 ```
 
-- `expiresIn`: durata del token in secondi (`JWT_EXPIRES_IN`, default 3600). Nessun refresh token nell'MVP: alla scadenza il frontend richiede un nuovo login.
+- Il JWT è impostato nel cookie di sessione (`Set-Cookie`), non nel body.
+- `expiresIn`: durata della sessione in secondi (`JWT_EXPIRES_IN`, default 3600). Nessun refresh token nell'MVP: alla scadenza il frontend richiede un nuovo login.
 - `400 INVALID_INPUT` per dati non validi, campi extra o JSON malformato.
 - `401 INVALID_CREDENTIALS` ("Email o password non corrette."), identico per email inesistente e password errata, con tempi di risposta uniformi.
 - `429 RATE_LIMITED` oltre `LOGIN_RATE_LIMIT` tentativi per IP nella finestra `LOGIN_RATE_WINDOW_SECONDS` (default 5 ogni 60 s, poi blocco per una finestra), con header `Retry-After` in secondi.
 
 `GET /api/auth/me`: restituisce `{id,email,displayName}`, la stessa forma di `user` nel login. `401 UNAUTHORIZED` se il token manca, non è valido, è scaduto o appartiene a un utente non più esistente: il frontend torna al login.
+
+`GET /api/auth/session` riprende la sessione dopo un refresh (stessa forma del login, con i secondi residui); `POST /api/auth/logout` cancella il cookie (204, idempotente).
+
+### Sessione del browser (release)
+
+Decisione presa per la release: risolvere il logout al refresh senza salvare token nel browser.
+
+- **Cookie**: `__Host-icon_session` in produzione, con `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` e durata pari a `JWT_EXPIRES_IN`. In sviluppo `icon_session`, senza `Secure` perché su HTTP locale.
+- **CSRF**: il JWT contiene un token casuale (claim `csrf`) restituito al login e da `GET /api/auth/session`. Il frontend lo tiene solo in memoria e lo invia in `X-CSRF-Token` su `POST`, `PATCH` e `DELETE`; il server lo confronta a tempo costante. Login e logout, che non hanno un token, rifiutano un header `Origin` non consentito.
+- **Avvio dell'applicazione**: prima del primo routing il frontend chiama `GET /api/auth/session`. Con un cookie valido la sessione riprende; altrimenti l'app parte anonima.
+- **Controlli JWT invariati**: firma HS256, scadenza, utente ricaricato a ogni richiesta, rate limit del login.
+- **Client non-browser**: `Authorization: Bearer` resta accettato, senza CSRF.
+- **Limite noto**: il JWT è senza stato, quindi il logout cancella il cookie ma non revoca un token già copiato altrove fino alla scadenza. Lo mitigano la durata breve e l'`HttpOnly`.
+- **Stesso dominio obbligatorio**: con `SameSite=Strict` frontend e API devono stare sullo stesso sito, quindi in produzione si usa un servizio unico.
 
 Query galleria: `page` (default 1), `limit` (default 24, massimo 100), `status`, `tag`, `q`. Ordinamento stabile: data di caricamento decrescente, ID come spareggio. I filtri si combinano con AND.
 
@@ -439,7 +453,7 @@ Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENT
 - Rate limit ragionevole per login, upload e analisi; limiti di risorse e concorrenza. Il login è limitato per IP (default 5 tentativi al minuto); l'upload per utente autenticato (default 120 al minuto, soglia che non ostacola i lotti di foto e ferma gli abusi; il frontend mette in pausa la coda per `Retry-After` e riprova). Contatori in memoria, adeguati a una singola istanza. Dietro il proxy della piattaforma di deploy impostare `TRUST_PROXY=true`, altrimenti tutti i client condividerebbero l'IP del proxy.
 - Validazione DTO globale con whitelist; validazione dei file anche sul server.
 - CORS limitato agli origin frontend autorizzati. HTTPS online.
-- Sessione frontend gestita con token in memoria e nuova autenticazione a scadenza/refresh, salvo scelta motivata di cookie HttpOnly con protezioni CSRF appropriate.
+- Sessione frontend con cookie HttpOnly, `Secure` e `SameSite=Strict`, token CSRF solo in memoria e ripresa della sessione al refresh (scelta motivata per la release, vedi [Sessione del browser](#sessione-del-browser-release)). Nessun token in localStorage o sessionStorage.
 - Configurazione server tramite variabili d'ambiente. Nessun segreto nel bundle Angular.
 - Storage privato; URL firmati a scadenza breve o streaming via API autenticata dopo controllo proprietario.
 - Nessun dato riservato in log, repository, materiali pubblici o fixture.
@@ -462,7 +476,7 @@ ICON adotta un'identità visiva minimalista adatta a un gestionale creativo, isp
 - Dettaglio: immagine grande su canvas neutro (senza crop che nasconda il contenuto); pannello metadati, tag, descrizione, azioni Approva/Scarta/Da rivedere, analisi/riprova quando necessario.
 - Stati trasversali: empty state, loading, errore API, sessione scaduta, conferma dell'aggiornamento.
 
-Rotte proposte: `/login`, `/assets`, `/assets/:id`. Guard per le rotte private e interceptor per aggiunta del JWT e gestione 401. Tornando dal dettaglio, preservare pagina/filtri della galleria se possibile.
+Rotte proposte: `/login`, `/assets`, `/assets/:id`. Guard per le rotte private e interceptor per l'header CSRF sulle modifiche e la gestione dei 401; il JWT è nel cookie HttpOnly. Tornando dal dettaglio, preservare pagina/filtri della galleria se possibile.
 
 ## Componenti
 
@@ -487,7 +501,7 @@ Una migrazione generata proporrebbe quindi di eliminare quegli indici e vincoli 
 
 In locale lo storage può essere una directory fuori dalle risorse statiche pubbliche, accessibile soltanto via `StorageService`. Online si sostituisce il provider con un bucket privato persistente: `STORAGE_PROVIDER=supabase`, tramite l'API REST di Supabase Storage con la chiave `service_role`. All'avvio l'API verifica che il bucket esista e sia privato, altrimenti non parte. Le immagini restano servite dall'API con URL firmati, quindi il contratto non cambia. In produzione lo storage locale è rifiutato. Procedura completa e variabili: [DEPLOY.md](DEPLOY.md). Le immagini non sono BLOB nel database. PostgreSQL conserva i metadati e le chiavi degli oggetti.
 
-Deploy previsto: Render Static Site per Angular (fallback SPA), Render Web Service per NestJS, Supabase PostgreSQL e Storage. Configurare origin, connessione DB, segreti e bucket. I piani gratuiti hanno vincoli di cold start, quote e possibili pause: verificare il risveglio, la persistenza di foto e DB dopo un riavvio, l'accesso da una sessione pulita e la capienza. L'obiettivo è mantenere l'applicazione accessibile e monitorare l'utilizzo delle risorse.
+Deploy: un unico Render Web Service gratuito, con NestJS che serve Angular compilato su `/` (fallback SPA) e l'API su `/api` sullo stesso dominio, più Supabase PostgreSQL e Storage. La scelta del servizio unico segue dal cookie `SameSite=Strict` ed evita CORS e un secondo servizio. Configurare origin, connessione DB, segreti e bucket. I piani gratuiti hanno vincoli di cold start, quote e possibili pause: verificare il risveglio, la persistenza di foto e DB dopo un riavvio, l'accesso da una sessione pulita e la capienza. L'obiettivo è mantenere l'applicazione accessibile e monitorare l'utilizzo delle risorse.
 
 Railway è un'opzione alternativa se risulta più stabile nel testing e nei crediti gratuiti disponibili. Il rischio maggiore da evitare è dipendere dal filesystem temporaneo del backend pubblico.
 

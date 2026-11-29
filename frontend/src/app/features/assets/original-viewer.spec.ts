@@ -43,7 +43,8 @@ describe('Originali viewer (HTTP simulato)', () => {
     expect(viewer.loading()).toBe(true);
     const req = http.expectOne('/api/assets/photo/original');
     expect(req.request.responseType).toBe('blob');
-    expect(req.request.headers.get('Authorization')).toBe('Bearer test-jwt');
+    // GET autenticato dal cookie HttpOnly: nessun token nel codice
+    expect(req.request.headers.has('Authorization')).toBe(false);
     req.flush(new Blob(['original'], { type: 'image/jpeg' }), {
       headers: {
         'Content-Disposition': 'attachment; filename="cafe.jpg"; filename*=UTF-8\'\'caf%C3%A9.jpg',

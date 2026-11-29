@@ -9,6 +9,7 @@ import type { DataSource } from 'typeorm';
 import { attachmentDisposition } from '../src/assets/assets.controller.js';
 import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { jpegWithExif, plainPng } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 /** Raccoglie il corpo come Buffer, qualunque sia il Content-Type. */
@@ -64,11 +65,11 @@ describe('GET /api/assets/:id/original (e2e, PostgreSQL reale, storage locale)',
         bcryptRounds: 4,
       });
       tokens.push(
-        (
+        sessionToken(
           await http()
             .post('/api/auth/login')
-            .send({ email, password: 'password-demo-sicura' })
-        ).body.accessToken,
+            .send({ email, password: 'password-demo-sicura' }),
+        ),
       );
     }
     [tokenA, tokenB] = tokens;

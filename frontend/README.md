@@ -30,9 +30,12 @@ configurazione: allineare MAX_UPLOAD_BYTES nei due ambienti di deploy.
 
 ## Comportamento
 
-- Token JWT e utente solo in memoria; refresh/chiusura richiedono nuovo accesso.
-  Logout e scadenza svuotano le code e annullano le richieste client. Questo non
-  revoca il JWT sul server e non garantisce l'annullamento di lavoro già iniziato.
+- Sessione con cookie HttpOnly (`Secure` e `SameSite=Strict` in produzione): il
+  JWT non è accessibile al codice. All'avvio `GET /api/auth/session` riprende la
+  sessione, quindi un refresh non richiede un nuovo accesso. Il token CSRF resta
+  solo in memoria e accompagna ogni POST/PATCH/DELETE. Logout e scadenza svuotano
+  le code e annullano le richieste client; il logout cancella il cookie sul server,
+  ma non garantisce l'annullamento di lavoro già iniziato.
 - Galleria paginata: ricerca e tag automatici con debounce di 300 ms, stato e
   quantità immediati. Richieste superate annullate, pagina azzerata e filtri nell'URL.
   Quantità 12/24/36/48 distinta dalla densità ampia/compatta. Thumbnail lazy;

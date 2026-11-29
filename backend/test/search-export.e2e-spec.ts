@@ -7,6 +7,7 @@ import type { App } from 'supertest/types.js';
 import type { DataSource } from 'typeorm';
 import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { plainPng } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 const BOM = '﻿';
 /** Righe di dati di un CSV (senza BOM, intestazione e riga finale vuota). */
@@ -64,11 +65,11 @@ describe('Ricerca ed export esteso (e2e, PostgreSQL reale)', () => {
         bcryptRounds: 4,
       });
       tokens.push(
-        (
+        sessionToken(
           await http()
             .post('/api/auth/login')
-            .send({ email, password: 'password-demo-sicura' })
-        ).body.accessToken,
+            .send({ email, password: 'password-demo-sicura' }),
+        ),
       );
     }
     [tokenA, tokenB] = tokens;

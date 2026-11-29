@@ -7,6 +7,7 @@ import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { StorageCleanupService } from '../src/storage/cleanup/storage-cleanup.service.js';
 import { startFakeSupabaseStorage } from './support/fake-supabase-storage.js';
 import { jpegWithExif, truncatedJpeg } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 const KEY = 'service-role-di-test';
 const BUCKET = 'icon-assets';
@@ -44,7 +45,7 @@ describe('Asset su Supabase Storage (e2e, PostgreSQL reale e storage finto local
     const res = await http()
       .post('/api/auth/login')
       .send({ email: 'a@example.com', password: 'password-demo-sicura' });
-    token = res.body.accessToken;
+    token = sessionToken(res);
   });
 
   afterAll(async () => {
@@ -192,7 +193,7 @@ describe('Asset su Supabase Storage (e2e, PostgreSQL reale e storage finto local
         .expect(200);
       const detail = await request(restarted.getHttpServer())
         .get(`/api/assets/${body.id}`)
-        .set('Authorization', `Bearer ${login.body.accessToken}`)
+        .set('Authorization', `Bearer ${sessionToken(login)}`)
         .expect(200);
       expect(detail.body).toMatchObject({
         originalName: 'persistente.jpg',

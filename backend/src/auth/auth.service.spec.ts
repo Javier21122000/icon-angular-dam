@@ -34,19 +34,24 @@ describe('AuthService.login', () => {
     );
   });
 
-  it('restituisce token e utente pubblico con credenziali corrette', async () => {
+  it('firma un JWT con token CSRF e non mette il JWT nel body', async () => {
     findByEmailWithPassword.mockResolvedValue(user);
     const res = await service.login({
       email: 'demo@example.com',
       password: 'giusta',
     });
-    expect(signAsync).toHaveBeenCalledWith({ sub: 'u1' });
+    const csrf = res.response.csrfToken;
+    expect(csrf).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(signAsync).toHaveBeenCalledWith({ sub: 'u1', csrf });
     expect(res).toEqual({
-      accessToken: 'token',
-      tokenType: 'Bearer',
-      expiresIn: 3600,
-      user: { id: 'u1', email: 'demo@example.com', displayName: 'Demo' },
+      token: 'token',
+      response: {
+        csrfToken: csrf,
+        expiresIn: 3600,
+        user: { id: 'u1', email: 'demo@example.com', displayName: 'Demo' },
+      },
     });
+    expect(JSON.stringify(res.response)).not.toContain('token"');
   });
 
   it('rifiuta la password errata', async () => {

@@ -15,6 +15,7 @@ import {
   VALID_OUTPUT,
 } from './support/fake-ai-provider.js';
 import { jpegWithExif } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 describe('Analisi AI (e2e, PostgreSQL reale e provider finto locale)', () => {
   let app: INestApplication<App>;
@@ -72,7 +73,7 @@ describe('Analisi AI (e2e, PostgreSQL reale e provider finto locale)', () => {
       const res = await http()
         .post('/api/auth/login')
         .send({ email, password: 'password-demo-sicura' });
-      tokens.push(res.body.accessToken);
+      tokens.push(sessionToken(res));
     }
     [tokenA, tokenB] = tokens;
     photo = await jpegWithExif(3000, 2000);

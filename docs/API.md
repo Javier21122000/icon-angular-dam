@@ -1,17 +1,19 @@
 # API REST — ICON
 
-> Contratto del backend NestJS per l'integrazione del frontend. Versione 1.6 (fasi 1–5: autenticazione, upload, galleria, dettaglio, stati, analisi AI, export CSV).
+> Contratto del backend NestJS per l'integrazione del frontend. Versione 1.7 (fasi 1–5: autenticazione, upload, galleria, dettaglio, stati, analisi AI, export CSV; dalla 1.7 sessione del browser con cookie HttpOnly e protezione CSRF).
 >
 > Questo documento descrive il comportamento **implementato e coperto da test** in `backend/`. Ogni modifica va coordinata tra frontend e backend (regola 3 di `AGENTS.md`).
 
 ## Convenzioni
 
-- **Base URL**: `{API}/api`, dove `{API}` in locale è `http://localhost:3000`.
+- **Base URL**: `{API}/api`, dove `{API}` in locale è `http://localhost:3000`. In produzione frontend e API sono sullo stesso dominio: Angular su `/`, API su `/api`.
 - **Formato**: JSON UTF-8, salvo l'upload (`multipart/form-data`), le immagini (`image/webp`) e l'export (`text/csv`).
-- **Autenticazione**: header `Authorization: Bearer <accessToken>` su tutte le rotte, tranne quelle indicate come *pubbliche*.
+- **Autenticazione**: su tutte le rotte, tranne quelle *pubbliche*, con una di queste due modalità (dettagli in [Sessione](#sessione-del-browser-cookie-e-csrf)):
+  - **browser**: cookie di sessione HttpOnly impostato dal login; le richieste `POST`, `PATCH` e `DELETE` richiedono anche l'header `X-CSRF-Token`;
+  - **client non-browser** (script, test): header `Authorization: Bearer <jwt>`, senza CSRF.
 - **Date**: ISO 8601. `createdAt` e `updatedAt` sono in UTC (`2026-11-27T18:11:17.920Z`). `capturedAt` fa eccezione (vedi [Asset](#asset)).
 - **Valori mancanti**: `null`, mai stringa vuota né campo omesso. `tags` è sempre un array, eventualmente vuoto.
-- **CORS**: sono ammessi solo gli origin in `FRONTEND_ORIGIN` (default `http://localhost:4200`).
+- **CORS**: sono ammessi solo gli origin in `FRONTEND_ORIGIN` (default `http://localhost:4200`), senza credenziali: il cookie di sessione funziona solo sulla stessa origine (in sviluppo tramite il proxy di `ng serve`).
 - **Campi sconosciuti** nel body o nella query vengono rifiutati con `400 INVALID_INPUT`.
 
 ## Errori
@@ -31,6 +33,7 @@ Gli errori `INVALID_INPUT` aggiungono `details: string[]` con l'elenco dei probl
 | 400 | `INVALID_INPUT` | Body, query o multipart non validi; nessun file nel campo `file` | Correggere l'input |
 | 401 | `UNAUTHORIZED` | Token assente, non valido, scaduto, o utente non più esistente | Tornare al login |
 | 401 | `INVALID_CREDENTIALS` | Login con email o password errate | Messaggio nel form, **non** logout |
+| 403 | `CSRF_INVALID` | Con il cookie di sessione: `POST`/`PATCH`/`DELETE` senza `X-CSRF-Token` valido, oppure login/logout da un'origine non consentita | Ricaricare la pagina (riprende la sessione e il token) |
 | 403 | `INVALID_MEDIA_URL` | URL firmato di un'immagine alterato o scaduto | Ricaricare la lista o il dettaglio per avere URL nuovi |
 | 409 | `AI_ANALYSIS_IN_PROGRESS` | Un'analisi della stessa foto è già in corso (anche su `DELETE`) | Attendere, poi ricaricare il dettaglio o ripetere l'eliminazione |
 | 409 | `AI_ALREADY_COMPLETED` | Analisi già completata e richiesta senza `force` | Chiedere conferma e ripetere con `{ "force": true }` |
@@ -59,6 +62,8 @@ Gli errori `INVALID_INPUT` aggiungono `details: string[]` con l'elenco dei probl
 |---|---|---|---|
 | GET | `/api/health` | pubblica | 200 |
 | POST | `/api/auth/login` | pubblica | 200 |
+| GET | `/api/auth/session` | JWT | 200 |
+| POST | `/api/auth/logout` | pubblica | 204 |
 | GET | `/api/auth/me` | JWT | 200 |
 | POST | `/api/assets` | JWT | 201 |
 | GET | `/api/assets` | JWT | 200 |
@@ -87,20 +92,48 @@ Gli errori `INVALID_INPUT` aggiungono `details: string[]` con l'elenco dei probl
 
 L'email viene normalizzata (spazi esterni rimossi, minuscolo) prima della validazione. La password è una stringa di 1–128 caratteri.
 
-**200**
+**200**, con l'header `Set-Cookie` della sessione e `Cache-Control: no-store`:
 
 ```json
 {
-  "accessToken": "<jwt>",
-  "tokenType": "Bearer",
+  "csrfToken": "<43 caratteri base64url>",
   "expiresIn": 3600,
   "user": { "id": "uuid", "email": "demo@example.com", "displayName": "Operatore demo" }
 }
 ```
 
-- `expiresIn` è la durata del token in secondi.
+- Il JWT **non è nel body**: è solo nel cookie HttpOnly, che il codice del browser non può leggere.
+- `csrfToken` va tenuto **solo in memoria** e inviato nell'header `X-CSRF-Token` di ogni `POST`, `PATCH` e `DELETE`.
+- `expiresIn` è la durata della sessione in secondi (`JWT_EXPIRES_IN`).
 - Non esiste un refresh token: alla scadenza le API rispondono `401 UNAUTHORIZED` e serve un nuovo login.
-- Errori: `400 INVALID_INPUT`, `401 INVALID_CREDENTIALS` (identico per email inesistente e password errata), `429 RATE_LIMITED`.
+- Errori: `400 INVALID_INPUT`, `401 INVALID_CREDENTIALS` (identico per email inesistente e password errata), `403 CSRF_INVALID` (header `Origin` di un sito non consentito), `429 RATE_LIMITED`.
+
+### GET /api/auth/session
+
+Riprende la sessione dopo un refresh o all'avvio dell'app. Con un cookie valido risponde **200** con la stessa forma del login: `csrfToken` della sessione corrente, `expiresIn` con i **secondi residui** e `user`. Senza cookie, o con sessione scaduta o utente eliminato: `401 UNAUTHORIZED`. Il frontend la chiama prima del primo routing.
+
+### POST /api/auth/logout
+
+È pubblica e idempotente: risponde **204** e cancella il cookie (`Set-Cookie` con scadenza nel passato), anche se la sessione era già scaduta. Rifiuta con `403 CSRF_INVALID` un header `Origin` non consentito.
+
+Il JWT è senza stato: resta crittograficamente valido fino alla scadenza, ma il browser non lo possiede più. Per questo la durata della sessione è breve (default 1 ora).
+
+### Sessione del browser: cookie e CSRF
+
+| Attributo | Produzione (`NODE_ENV=production`) | Sviluppo e test |
+|---|---|---|
+| Nome | `__Host-icon_session` | `icon_session` |
+| `HttpOnly` | sì | sì |
+| `Secure` | sì | no (HTTP locale) |
+| `SameSite` | `Strict` | `Strict` |
+| `Path` | `/` | `/` |
+| `Max-Age` | `JWT_EXPIRES_IN` | `JWT_EXPIRES_IN` |
+
+- Il prefisso `__Host-` impone al browser `Secure`, `Path=/` e nessun `Domain`: il cookie non può essere impostato né letto da sottodomini.
+- Il JWT contiene il claim `csrf`. Con il cookie, ogni `POST`, `PATCH` e `DELETE` deve avere `X-CSRF-Token` uguale a quel claim (confronto a tempo costante), altrimenti **403 CSRF_INVALID**. `GET`, `HEAD` e `OPTIONS` non lo richiedono.
+- Il token CSRF di un'altra sessione non vale: è legato al singolo cookie.
+- Con `Authorization: Bearer` il controllo CSRF non si applica: un altro sito non può far inviare quell'header al browser. Se sono presenti sia l'header sia il cookie, vale l'header.
+- Nessun token va salvato in `localStorage`, `sessionStorage` o in cookie leggibili.
 
 ### GET /api/auth/me
 
@@ -417,8 +450,8 @@ Le chiavi di storage interne non vengono mai esposte.
 
 ## Note per il frontend
 
-- **Il JWT va tenuto in memoria**, secondo la progettazione. A ogni `401 UNAUTHORIZED` si torna al login. Un `401 INVALID_CREDENTIALS` è invece solo un errore del form di login.
-- **Le immagini non passano dall'interceptor JWT**: sono semplici `<img src="…Url">`.
+- **Sessione**: il JWT è nel cookie HttpOnly e il frontend non lo vede. All'avvio si chiama `GET /api/auth/session`; il `csrfToken` resta solo in memoria e va nell'header `X-CSRF-Token` delle modifiche. A ogni `401 UNAUTHORIZED` si torna al login. Un `401 INVALID_CREDENTIALS` è invece solo un errore del form di login.
+- **Le immagini non dipendono dalla sessione**: sono semplici `<img src="…Url">` con URL firmati.
 - **Galleria e filtri**: conviene riflettere `page`, `limit`, `status`, `tag` e `q` nella query string della rotta `/assets`, così tornando dal dettaglio la galleria resta com'era.
 - **Header leggibili**: `Retry-After`, `Content-Disposition` e `X-Export-Count` sono esposti via CORS (`Access-Control-Expose-Headers`), quindi Angular può leggerli con `headers.get(...)` anche da un altro origin.
 - **Analisi dopo l'upload**: dopo ogni `201` si chiama `POST /analyze`, rispettando la stessa concorrenza della coda. Gli esiti `AI_*` non sono errori dell'upload: la foto è salvata e si mostra Riprova. Con `503 AI_UNAVAILABLE` si smette di chiamare l'analisi per la sessione.

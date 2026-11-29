@@ -4,6 +4,11 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { DataSource } from 'typeorm';
 import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
+import {
+  SESSION_COOKIE,
+  sessionSetCookie,
+  sessionToken,
+} from './support/session.js';
 import { createTestApp } from './support/test-app.js';
 
 const DEMO = {
@@ -52,15 +57,14 @@ describe('Auth (e2e, PostgreSQL reale)', () => {
   });
 
   describe('POST /api/auth/login', () => {
-    it('200 con token e utente, senza passwordHash', async () => {
+    it('200: JWT solo nel cookie HttpOnly SameSite=Strict, nel body token CSRF e utente', async () => {
       const res = await login({
         email: '  DEMO@example.com ',
         password: DEMO.password,
       }).expect(200);
 
       expect(res.body).toEqual({
-        accessToken: expect.any(String),
-        tokenType: 'Bearer',
+        csrfToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
         expiresIn: 3600,
         user: {
           id: expect.any(String),
@@ -68,7 +72,26 @@ describe('Auth (e2e, PostgreSQL reale)', () => {
           displayName: 'Operatore demo',
         },
       });
-      expect(JSON.stringify(res.body)).not.toMatch(/password/i);
+      expect(JSON.stringify(res.body)).not.toMatch(/password|accessToken/i);
+      expect(res.headers['cache-control']).toBe('no-store');
+      const cookie = sessionSetCookie(res);
+      expect(cookie).toMatch(/; Max-Age=3600;/);
+      expect(cookie).toMatch(/; Path=\//);
+      expect(cookie).toMatch(/; HttpOnly/);
+      expect(cookie).toMatch(/; SameSite=Strict/);
+      // fuori produzione (HTTP locale) il cookie non è Secure e non usa __Host-
+      expect(cookie).not.toMatch(/Secure/);
+      expect(JSON.stringify(res.body)).not.toContain(sessionToken(res));
+    });
+
+    it("403 CSRF_INVALID da un'origine estranea, senza cookie", async () => {
+      const res = await http()
+        .post('/api/auth/login')
+        .set('Origin', 'https://sito-esterno.example')
+        .send({ email: DEMO.email, password: DEMO.password })
+        .expect(403);
+      expect(res.body.code).toBe('CSRF_INVALID');
+      expect(res.headers['set-cookie']).toBeUndefined();
     });
 
     it('401 INVALID_CREDENTIALS con password errata', async () => {
@@ -119,17 +142,109 @@ describe('Auth (e2e, PostgreSQL reale)', () => {
     });
   });
 
+  describe('sessione via cookie', () => {
+    const cookieOf = async () => {
+      const res = await login({ email: DEMO.email, password: DEMO.password });
+      return {
+        cookie: `${SESSION_COOKIE}=${sessionToken(res)}`,
+        csrf: res.body.csrfToken as string,
+        user: res.body.user,
+      };
+    };
+    const missing = '00000000-0000-4000-8000-000000000000';
+
+    it('GET /api/auth/session riprende la sessione dopo un refresh', async () => {
+      const { cookie, csrf, user } = await cookieOf();
+      const res = await http()
+        .get('/api/auth/session')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(res.body).toEqual({
+        csrfToken: csrf,
+        expiresIn: expect.any(Number),
+        user,
+      });
+      expect(res.body.expiresIn).toBeGreaterThan(3590);
+      expect(res.body.expiresIn).toBeLessThanOrEqual(3600);
+      expect(res.headers['cache-control']).toBe('no-store');
+      await http().get('/api/auth/session').expect(401);
+    });
+
+    it('con il cookie le modifiche richiedono X-CSRF-Token; le letture no', async () => {
+      const { cookie, csrf } = await cookieOf();
+      await http().get('/api/assets').set('Cookie', cookie).expect(200);
+      for (const header of [undefined, 'token-sbagliato']) {
+        const req = http()
+          .patch(`/api/assets/${missing}/status`)
+          .set('Cookie', cookie);
+        if (header) req.set('X-CSRF-Token', header);
+        const res = await req.send({ status: 'APPROVED' }).expect(403);
+        expect(res.body).toEqual({
+          statusCode: 403,
+          code: 'CSRF_INVALID',
+          message: 'Richiesta non autorizzata: ricarica la pagina e riprova.',
+        });
+      }
+      // token corretto: la richiesta supera l'autenticazione (asset inesistente → 404)
+      await http()
+        .patch(`/api/assets/${missing}/status`)
+        .set('Cookie', cookie)
+        .set('X-CSRF-Token', csrf)
+        .send({ status: 'APPROVED' })
+        .expect(404);
+    });
+
+    it("il token CSRF di un'altra sessione non vale", async () => {
+      const first = await cookieOf();
+      const second = await cookieOf();
+      await http()
+        .patch(`/api/assets/${missing}/status`)
+        .set('Cookie', first.cookie)
+        .set('X-CSRF-Token', second.csrf)
+        .send({ status: 'APPROVED' })
+        .expect(403);
+    });
+
+    it('Authorization: Bearer resta valido per i client non-browser, senza CSRF', async () => {
+      const res = await login({ email: DEMO.email, password: DEMO.password });
+      await http()
+        .patch(`/api/assets/${missing}/status`)
+        .set('Authorization', `Bearer ${sessionToken(res)}`)
+        .send({ status: 'APPROVED' })
+        .expect(404);
+    });
+
+    it('POST /api/auth/logout cancella il cookie ed è idempotente', async () => {
+      const { cookie } = await cookieOf();
+      for (const headers of [{ Cookie: cookie }, {}]) {
+        const res = await http()
+          .post('/api/auth/logout')
+          .set(headers)
+          .expect(204);
+        const cleared = sessionSetCookie(res);
+        expect(cleared).toMatch(new RegExp(`^${SESSION_COOKIE}=;`));
+        expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
+        expect(cleared).toMatch(/HttpOnly/);
+        expect(cleared).toMatch(/SameSite=Strict/);
+      }
+      await http()
+        .post('/api/auth/logout')
+        .set('Origin', 'https://sito-esterno.example')
+        .expect(403);
+    });
+  });
+
   describe('GET /api/auth/me', () => {
     it('200 con il token del login', async () => {
-      const { body } = await login({
+      const res0 = await login({
         email: DEMO.email,
         password: DEMO.password,
       });
       const res = await http()
         .get('/api/auth/me')
-        .set('Authorization', `Bearer ${body.accessToken}`)
+        .set('Authorization', `Bearer ${sessionToken(res0)}`)
         .expect(200);
-      expect(res.body).toEqual(body.user);
+      expect(res.body).toEqual(res0.body.user);
     });
 
     it('401 UNAUTHORIZED senza token', async () => {

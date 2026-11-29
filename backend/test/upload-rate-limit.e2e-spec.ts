@@ -6,6 +6,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { plainPng } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 /**
  * File separato: i limiti bassi vanno impostati prima di importare AppModule,
@@ -49,7 +50,7 @@ describe('Rate limit upload (e2e)', () => {
         .post('/api/auth/login')
         .send({ email, password: 'password-demo-sicura' })
         .expect(200);
-      tokens.push(res.body.accessToken);
+      tokens.push(sessionToken(res));
     }
     [tokenA, tokenB] = tokens;
     png = await plainPng(80, 60);

@@ -9,6 +9,7 @@ import { seedDemoUser } from '../src/database/seeds/demo-user.seed.js';
 import { StorageCleanupService } from '../src/storage/cleanup/storage-cleanup.service.js';
 import { StorageService } from '../src/storage/storage.service.js';
 import { jpegWithExif, plainPng } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 describe('Rinomina ed eliminazione (e2e, PostgreSQL reale, storage locale)', () => {
   let app: INestApplication<App>;
@@ -64,11 +65,11 @@ describe('Rinomina ed eliminazione (e2e, PostgreSQL reale, storage locale)', () 
         bcryptRounds: 4,
       });
       tokens.push(
-        (
+        sessionToken(
           await http()
             .post('/api/auth/login')
-            .send({ email, password: 'password-demo-sicura' })
-        ).body.accessToken,
+            .send({ email, password: 'password-demo-sicura' }),
+        ),
       );
     }
     [tokenA, tokenB] = tokens;

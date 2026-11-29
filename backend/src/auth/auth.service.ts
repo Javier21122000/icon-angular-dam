@@ -9,6 +9,13 @@ import { UsersService } from '../users/users.service.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { LoginResponseDto } from './dto/login-response.dto.js';
 import type { JwtPayload } from './jwt-payload.js';
+import { newCsrfToken } from './session.js';
+
+/** Esito del login: il token va solo nel cookie, il resto nel body. */
+export interface LoginResult {
+  token: string;
+  response: LoginResponseDto;
+}
 
 @Injectable()
 export class AuthService {
@@ -25,7 +32,7 @@ export class AuthService {
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
-  async login({ email, password }: LoginDto): Promise<LoginResponseDto> {
+  async login({ email, password }: LoginDto): Promise<LoginResult> {
     const user = await this.usersService.findByEmailWithPassword(email);
     const hash = user?.passwordHash ?? (await this.getDummyHash());
     const valid = await bcrypt.compare(password, hash);
@@ -37,12 +44,15 @@ export class AuthService {
       });
     }
 
-    const payload: JwtPayload = { sub: user.id };
+    const csrfToken = newCsrfToken();
+    const payload: JwtPayload = { sub: user.id, csrf: csrfToken };
     return {
-      accessToken: await this.jwtService.signAsync(payload),
-      tokenType: 'Bearer',
-      expiresIn: this.config.get('JWT_EXPIRES_IN', { infer: true }),
-      user: UserResponseDto.fromEntity(user),
+      token: await this.jwtService.signAsync(payload),
+      response: {
+        csrfToken,
+        expiresIn: this.config.get('JWT_EXPIRES_IN', { infer: true }),
+        user: UserResponseDto.fromEntity(user),
+      },
     };
   }
 

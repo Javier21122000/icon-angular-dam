@@ -1,33 +1,31 @@
-# Deploy statico ICON
+# Deploy del frontend ICON
 
-Nessuna pubblicazione è stata eseguita. Il frontend non richiede un server Angular,
-SSR o Node in produzione: caricare il contenuto di `dist/icon/browser/`.
+Nessuna pubblicazione è stata eseguita. In produzione il frontend **non** è un
+sito statico separato: il build Angular viene servito dal backend NestJS sullo
+stesso dominio dell'API (Angular su `/`, API su `/api`). Procedura completa e
+`render.yaml`: [docs/DEPLOY.md](../docs/DEPLOY.md).
 
 ```sh
 cd frontend
 npm ci
-API_BASE_URL=https://api.dominio.it/api MAX_UPLOAD_BYTES=26214400 npm run build
+MAX_UPLOAD_BYTES=20971520 npm run build   # API_BASE_URL resta /api (default)
 ```
 
-`API_BASE_URL` è pubblico, non contiene credenziali. Impostare `MAX_UPLOAD_BYTES`
-allo stesso valore numerico del backend: il contratto v1.6 non espone un endpoint
-configurazione. Default in entrambi: 26214400 byte (25 MiB). Con il `render.yaml`
-del repository il backend usa 20971520 byte (20 MiB): in quel caso compilare con
-`MAX_UPLOAD_BYTES=20971520`. La validazione server
-resta autorevole; non copiare `.env` backend nel progetto frontend.
-
-Configurazione hosting:
-
-- Build command: `npm ci && npm run build`, root `frontend`.
-- Publish directory: `dist/icon/browser`.
-- Render Static Site: rewrite `/*` → `/index.html` (200), dopo eventuali altre regole.
-- Netlify/hosting compatibili: `_redirects` è incluso nel build.
-- CORS backend: autorizzare esattamente l'origin HTTPS del frontend e impostare
-  PUBLIC_API_URL all'URL pubblico API che genera le firme media.
-- Il proxy Angular esiste solo in sviluppo. Con base relativa `/api`, predisporre
-  invece un reverse proxy hosting per `/api/*` prima del fallback SPA.
-- Non applicare cache lunga a index.html; gli asset hashati possono usare cache
-  immutabile. Nessuna credenziale nel bundle, nessun JWT persistito o service worker.
+- `API_BASE_URL` resta il percorso relativo `/api`: stesso dominio, quindi il
+  cookie di sessione `SameSite=Strict` viene inviato e non serve CORS.
+- `MAX_UPLOAD_BYTES` deve essere uguale a quello del backend: il contratto v1.7
+  non espone un endpoint di configurazione. Default in entrambi: 26214400 byte
+  (25 MiB). Con il `render.yaml` del repository il backend usa 20971520 byte
+  (20 MiB), e il build su Render legge la stessa variabile. La validazione del
+  server resta autorevole; non copiare il `.env` del backend nel frontend.
+- Il backend serve il build da `FRONTEND_DIST_DIR` (`../frontend/dist/icon/browser`):
+  `index.html` senza cache, asset con hash in cache immutabile, fallback SPA per
+  le rotte del client, mai per `/api`.
+- Sessione: JWT solo nel cookie HttpOnly; nel codice solo il token CSRF in
+  memoria. Nessun token in localStorage o sessionStorage, nessun service worker.
+- Un deploy statico su un dominio diverso dall'API **non è supportato**: il
+  cookie `SameSite=Strict` non verrebbe inviato. `public/_redirects` resta solo
+  per compatibilità con hosting statici usati in collaudo.
 
 Smoke test locale del build (proxy locale opzionale, non fa parte del deploy):
 

@@ -75,7 +75,9 @@ describe('AI, upload e CSV (HTTP simulato dichiarato)', () => {
     const first = http.match((req) => req.url.endsWith('/analyze'));
     expect(first).toHaveLength(2);
     expect(first[0]!.request.body).toEqual({});
-    expect(first[0]!.request.headers.get('Authorization')).toBe('Bearer token');
+    // POST con il cookie di sessione: token CSRF in memoria, nessun JWT nel codice
+    expect(first[0]!.request.headers.get('X-CSRF-Token')).toBe('token');
+    expect(first[0]!.request.headers.has('Authorization')).toBe(false);
     first[0]!.flush(asset('a'));
     const third = http.expectOne('/api/assets/c/analyze');
     first[1]!.flush(asset('b'));
@@ -225,7 +227,9 @@ describe('AI, upload e CSV (HTTP simulato dichiarato)', () => {
       .subscribe();
     const request = http.expectOne((req) => req.url === '/api/assets/export.csv');
     expect(request.request.responseType).toBe('blob');
-    expect(request.request.headers.get('Authorization')).toBe('Bearer token');
+    // GET: autenticato dal cookie HttpOnly, senza header aggiunti
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.has('X-CSRF-Token')).toBe(false);
     expect(request.request.params.keys()).toEqual(['q', 'status', 'tag']);
     request.flush(new Blob(['csv']));
     expect(csvFilename('attachment; filename="icon-export-2026-11-28.csv"')).toBe(

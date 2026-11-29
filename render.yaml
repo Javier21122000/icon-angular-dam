@@ -1,21 +1,27 @@
-# Blueprint Render per l'API di ICON (NestJS).
+# Blueprint Render di ICON: un unico Web Service gratuito.
+# Angular compilato è servito da NestJS su "/", l'API su "/api": stesso dominio,
+# quindi sessione con cookie HttpOnly SameSite=Strict e nessun CORS.
 # Nessun deploy parte da questo file finché non viene collegato nella dashboard
-# di Render. Le procedure (Supabase, migrazioni, seed, verifiche) sono in docs/DEPLOY.md.
-#
-# Il frontend Angular (Render Static Site) va aggiunto qui quando il suo build
-# sarà definito; i valori FRONTEND_ORIGIN / PUBLIC_API_URL vanno allineati.
+# di Render. Procedura completa (Supabase, Groq, migrazioni, seed, verifiche):
+# docs/DEPLOY.md. Nessun segreto in questo file: i valori sensibili sono
+# "sync: false" (inseriti a mano nella dashboard) o generati da Render.
 
 services:
   - type: web
-    name: icon-api
+    name: icon
     runtime: node
     plan: free
     # stessa area geografica del progetto Supabase (es. eu-central-1 → frankfurt)
     region: frankfurt
-    rootDir: backend
-    buildCommand: npm ci && npm run build
+    # Build dalla radice del repository: prima il frontend, poi l'API.
+    # --include=dev: con NODE_ENV=production npm ci salterebbe Angular CLI e Nest CLI.
+    # Il build del frontend usa API_BASE_URL=/api (default) e lo stesso
+    # MAX_UPLOAD_BYTES del backend, letto dalle variabili qui sotto.
+    buildCommand: >-
+      cd frontend && npm ci --include=dev && npm run build &&
+      cd ../backend && npm ci --include=dev && npm run build
     # le migrazioni NON partono all'avvio: si applicano in modo esplicito (docs/DEPLOY.md)
-    startCommand: npm run start:prod
+    startCommand: cd backend && npm run start:prod
     healthCheckPath: /api/health
     # deploy solo su richiesta esplicita
     autoDeploy: false
@@ -27,12 +33,15 @@ services:
       # Render è un reverse proxy: necessario per il rate limit per IP
       - key: TRUST_PROXY
         value: "true"
+      # build Angular servito dall'API (percorso relativo alla cartella backend)
+      - key: FRONTEND_DIST_DIR
+        value: ../frontend/dist/icon/browser
 
-      # --- URL pubblici (https) ---
+      # --- URL pubblico del servizio (https, uguale nei due campi) ---
       - key: PUBLIC_API_URL
-        sync: false # es. https://icon-api.onrender.com
+        sync: false # es. https://icon-xxxx.onrender.com
       - key: FRONTEND_ORIGIN
-        sync: false # es. https://icon.onrender.com (più origin separati da virgola)
+        sync: false # stesso valore di PUBLIC_API_URL
 
       # --- Database Supabase (Session pooler, IPv4) ---
       - key: DATABASE_URL
@@ -42,11 +51,12 @@ services:
       - key: DATABASE_SSL_CA
         sync: false # certificato CA di Supabase in PEM, newline come \n
 
-      # --- Segreti generati da Render (almeno 32 caratteri) ---
+      # --- Sessione e URL firmati: segreti generati da Render (almeno 32 caratteri) ---
       - key: JWT_SECRET
         generateValue: true
       - key: MEDIA_URL_SECRET
         generateValue: true
+      # durata della sessione (cookie e JWT), in secondi
       - key: JWT_EXPIRES_IN
         value: "3600"
       - key: BCRYPT_ROUNDS
@@ -63,6 +73,7 @@ services:
         value: icon-assets
 
       # --- Limiti calibrati sui 512 MB di RAM del piano gratuito ---
+      # usato anche dal build del frontend: il controllo nel browser coincide con l'API
       - key: MAX_UPLOAD_BYTES
         value: "20971520"
       - key: MAX_IMAGE_PIXELS
@@ -72,25 +83,25 @@ services:
       - key: LOGIN_RATE_LIMIT
         value: "5"
 
-      # --- Analisi AI multi-provider (Groq primario, OpenRouter fallback) ---
-      # Con AI_REQUIRE_ZDR=true: Groq solo se GROQ_ZDR_ENABLED=true; il fallback
-      # OpenRouter usa solo endpoint ZDR (il Nemotron gratuito ne è escluso).
+      # --- Analisi AI: solo Groq, nessun fallback ---
+      # Materiale riservato: AI_REQUIRE_ZDR=true e AI_DATA_COLLECTION=deny.
+      # Groq è utilizzabile solo con la Zero Data Retention attivata in
+      # Groq Console → Data Controls e dichiarata con GROQ_ZDR_ENABLED=true.
+      # Con "false" l'analisi resta disattivata (503), upload e revisione funzionano.
+      # Nessun fallback: l'unico modello OpenRouter gratuito valutato non ha
+      # endpoint ZDR e verrebbe sempre rifiutato (docs/AI-VALUTAZIONE.md).
       - key: AI_PROVIDER
         value: groq
       - key: AI_FALLBACK_PROVIDERS
-        value: openrouter
+        value: ""
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
         value: qwen/qwen3.8-27b
       - key: GROQ_ZDR_ENABLED
-        value: "false" # true solo se attivata in Groq Console → Data Controls
+        sync: false # "true" solo DOPO aver attivato la ZDR in Groq Console
       - key: AI_DISABLE_REASONING
         value: "true"
-      - key: AI_API_KEY
-        sync: false
-      - key: AI_MODEL
-        sync: false
       - key: AI_RESPONSE_FORMAT
         value: json_schema
       # Zero Data Retention: da disattivare solo con una decisione esplicita (docs/DEPLOY.md)

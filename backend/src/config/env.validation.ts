@@ -68,6 +68,15 @@ export class EnvironmentVariables {
   @IsString()
   FRONTEND_ORIGIN: string = 'http://localhost:4200';
 
+  /**
+   * Cartella del build Angular (`dist/icon/browser`) da servire sullo stesso
+   * dominio dell'API: frontend su `/`, API su `/api`. Vuota: solo API.
+   * Percorso assoluto o relativo alla cartella di avvio del backend.
+   */
+  @IsOptional()
+  @IsString()
+  FRONTEND_DIST_DIR?: string;
+
   /** Chiave HS256: almeno 32 caratteri (es. `openssl rand -base64 48`). */
   @IsString()
   @MinLength(32, { message: 'JWT_SECRET deve avere almeno 32 caratteri' })

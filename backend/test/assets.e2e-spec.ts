@@ -17,6 +17,7 @@ import {
   plainPng,
   truncatedJpeg,
 } from './support/images.js';
+import { sessionToken } from './support/session.js';
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const PASSWORD = 'password-demo-sicura';
@@ -58,7 +59,7 @@ describe('Assets (e2e, PostgreSQL reale)', () => {
       .post('/api/auth/login')
       .send({ email, password: PASSWORD })
       .expect(200);
-    return res.body.accessToken as string;
+    return sessionToken(res);
   }
 
   beforeAll(async () => {
