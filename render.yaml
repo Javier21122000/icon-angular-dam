@@ -1,0 +1,102 @@
+# Blueprint Render per l'API di ICON (NestJS).
+# Nessun deploy parte da questo file finché non viene collegato nella dashboard
+# di Render. Le procedure (Supabase, migrazioni, seed, verifiche) sono in docs/DEPLOY.md.
+#
+# Il frontend Angular (Render Static Site) va aggiunto qui quando il suo build
+# sarà definito; i valori FRONTEND_ORIGIN / PUBLIC_API_URL vanno allineati.
+
+services:
+  - type: web
+    name: icon-api
+    runtime: node
+    plan: free
+    # stessa area geografica del progetto Supabase (es. eu-central-1 → frankfurt)
+    region: frankfurt
+    rootDir: backend
+    buildCommand: npm ci && npm run build
+    # le migrazioni NON partono all'avvio: si applicano in modo esplicito (docs/DEPLOY.md)
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    # deploy solo su richiesta esplicita
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Render è un reverse proxy: necessario per il rate limit per IP
+      - key: TRUST_PROXY
+        value: "true"
+
+      # --- URL pubblici (https) ---
+      - key: PUBLIC_API_URL
+        sync: false # es. https://icon-api.onrender.com
+      - key: FRONTEND_ORIGIN
+        sync: false # es. https://icon.onrender.com (più origin separati da virgola)
+
+      # --- Database Supabase (Session pooler, IPv4) ---
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_SSL_CA
+        sync: false # certificato CA di Supabase in PEM, newline come \n
+
+      # --- Segreti generati da Render (almeno 32 caratteri) ---
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MEDIA_URL_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: "3600"
+      - key: BCRYPT_ROUNDS
+        value: "12"
+
+      # --- Storage: bucket PRIVATO Supabase ---
+      - key: STORAGE_PROVIDER
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false # https://<ref>.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STORAGE_BUCKET
+        value: icon-assets
+
+      # --- Limiti calibrati sui 512 MB di RAM del piano gratuito ---
+      - key: MAX_UPLOAD_BYTES
+        value: "20971520"
+      - key: MAX_IMAGE_PIXELS
+        value: "50000000"
+      - key: UPLOAD_RATE_LIMIT
+        value: "120"
+      - key: LOGIN_RATE_LIMIT
+        value: "5"
+
+      # --- Analisi AI multi-provider (Groq primario, OpenRouter fallback) ---
+      # Con AI_REQUIRE_ZDR=true: Groq solo se GROQ_ZDR_ENABLED=true; il fallback
+      # OpenRouter usa solo endpoint ZDR (il Nemotron gratuito ne è escluso).
+      - key: AI_PROVIDER
+        value: groq
+      - key: AI_FALLBACK_PROVIDERS
+        value: openrouter
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_ZDR_ENABLED
+        value: "false" # true solo se attivata in Groq Console → Data Controls
+      - key: AI_DISABLE_REASONING
+        value: "true"
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      - key: AI_RESPONSE_FORMAT
+        value: json_schema
+      # Zero Data Retention: da disattivare solo con una decisione esplicita (docs/DEPLOY.md)
+      - key: AI_REQUIRE_ZDR
+        value: "true"
+      - key: AI_DATA_COLLECTION
+        value: deny
+      - key: AI_MAX_CONCURRENCY
+        value: "2"

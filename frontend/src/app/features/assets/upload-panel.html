@@ -1,0 +1,149 @@
+<section
+  class="upload-area"
+  data-tour="upload"
+  [class.dragging]="dragging()"
+  (dragover)="$event.preventDefault(); dragging.set(true)"
+  (dragleave)="leave($event)"
+  (drop)="drop($event)"
+>
+  <div>
+    <h2>Trascina qui fotografie o cartelle</h2>
+    <p>JPEG o PNG, fino a {{ maxMb() }} MB per file. Cartelle e sottocartelle incluse.</p>
+  </div>
+  <div class="import-actions">
+    <label class="button quiet" for="files"><app-icon name="upload" />Sfoglia file</label
+    ><label class="button quiet" for="folders"><app-icon name="folder" />Scegli cartella</label>
+  </div>
+  <input
+    class="sr-only"
+    #files
+    id="files"
+    aria-label="Seleziona fotografie da caricare"
+    type="file"
+    accept="image/jpeg,image/png"
+    multiple
+    (change)="select($event)"
+  />
+  <input
+    class="sr-only"
+    id="folders"
+    aria-label="Seleziona una cartella di fotografie"
+    type="file"
+    webkitdirectory
+    multiple
+    (change)="select($event)"
+  />
+</section>
+@if (reading()) {
+  <p role="status">Lettura cartelle… {{ readCount() }} file trovati.</p>
+}
+@if (importMessage()) {
+  <p role="status" class="import-message">{{ importMessage() }}</p>
+}
+@if (queue.items().length) {
+  <section class="queue" aria-label="Coda di caricamento">
+    <header>
+      <h2>
+        Caricamenti <span>{{ queue.items().length }}</span>
+      </h2>
+      <div class="queue-actions">
+        <button
+          class="quiet"
+          (click)="problemsOnly.set(!problemsOnly()); minimized.set(false)"
+          [attr.aria-pressed]="problemsOnly()"
+        >
+          {{ problemsOnly() ? 'Mostra tutti' : 'Solo problematici' }} ({{
+            problemsOnly() ? queue.items().length : problemCount()
+          }})</button
+        ><button
+          class="quiet"
+          (click)="minimized.set(!minimized())"
+          [attr.aria-expanded]="!minimized()"
+        >
+          {{ minimized() ? 'Espandi' : 'Riduci' }}</button
+        ><button class="quiet" (click)="queue.dismiss()">Chiudi esiti conclusi</button>
+      </div>
+    </header>
+    <p class="batch-summary" [class.has-errors]="errorCount() > 0" role="status">
+      <strong>{{ batchTitle() }}</strong> {{ summary() }}
+      <span>Analisi AI indipendenti dal caricamento.</span>
+    </p>
+    @if (queue.items().some(validUpload)) {
+      <div class="overall">
+        <span>Byte trasferiti dei file non rifiutati</span
+        ><span>{{ overallProgress() === null ? 'In corso…' : overallProgress() + '%' }}</span
+        ><progress
+          [attr.value]="overallProgress()"
+          max="100"
+          aria-label="Trasferimento totale"
+        ></progress>
+      </div>
+    }
+    @if (!minimized()) {
+      @if (queue.pausedUntil(); as until) {
+        <p role="status">
+          Limite temporaneo di caricamento raggiunto. Coda in pausa: i file in attesa ripartiranno
+          automaticamente alle {{ until | date: 'HH:mm:ss' }}. Le richieste già in corso possono
+          terminare.
+        </p>
+      }
+      @if (queue.analysis.pausedUntil(); as until) {
+        <p class="pause-notice" role="status">
+          AI in pausa fino alle {{ until | date: 'HH:mm:ss' }}. Le fotografie continuano a
+          caricarsi. L’analisi riprenderà automaticamente.
+        </p>
+      }
+      @if (queue.analysis.unavailable()) {
+        <p role="status">
+          AI non disponibile: le foto sono salvate, l’analisi automatica è sospesa per questa
+          sessione.
+        </p>
+      }
+      <div class="queue-scroll" role="region" tabindex="0" aria-label="Elenco caricamenti">
+        @for (item of visibleItems(); track item.id) {
+          <div class="queue-row" [class.rejected]="item.state === 'error'">
+            <div class="file-heading">
+              <app-icon
+                [name]="
+                  item.state === 'done' ? 'check' : item.state === 'error' ? 'close' : 'pending'
+                "
+                [class.success]="item.state === 'done'"
+                [class.failure]="item.state === 'error'"
+              /><strong
+                >{{ item.file.name }}
+                @if (item.path && item.path !== item.file.name) {
+                  <small>{{ item.path }}</small>
+                }</strong
+              ><span>{{ labels[item.state] }}</span>
+            </div>
+            <div class="file-transfer">
+              <progress
+                [attr.value]="fileProgress(item)"
+                max="100"
+                [attr.aria-label]="'Caricamento ' + item.file.name"
+              ></progress
+              ><span>{{ progressLabel(item) }}</span>
+            </div>
+            @if (item.assetId; as id) {
+              <div class="file-ai">
+                <a [routerLink]="['/assets', id]">Apri fotografia</a
+                ><span
+                  >AI ·
+                  {{
+                    queue.analysis.tasks()[id]?.message ||
+                      (queue.analysis.unavailable() ? 'Non disponibile' : 'Analisi in attesa')
+                  }}</span
+                >
+              </div>
+            }
+            @if (item.message) {
+              <p role="alert">{{ item.message }}</p>
+            }
+          </div>
+        } @empty {
+          <p>Nessun file problematico.</p>
+        }
+      </div>
+    }
+  </section>
+}

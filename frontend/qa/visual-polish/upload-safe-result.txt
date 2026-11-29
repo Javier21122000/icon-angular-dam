@@ -1,0 +1,2 @@
+### Result
+[{"name":"multiple real upload and invalid-content isolation","result":"PASS","statuses":[201,201,415],"assetsCreated":2,"fixturePrefix":"qa-polish-transfer-1795908765135"},{"name":"individual XHR progress and weighted total, terminal upload distinct from AI","result":"PASS","progressEvents":3,"totalPercent":100},{"name":"cost guard (AI deliberately blocked, no success simulated)","result":"PASS","blockedAnalysisRequests":2,"providerCalls":0}]

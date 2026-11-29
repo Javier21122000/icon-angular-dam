@@ -1,0 +1,173 @@
+:host {
+  min-width: 0;
+  position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 450px;
+}
+.photo-link {
+  display: block;
+  text-decoration: none;
+}
+.image {
+  aspect-ratio: 1/1;
+  background: #eaeaec;
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid transparent;
+}
+:host(.selected) .image {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.photo-link app-asset-image {
+  transition: transform 0.22s ease;
+}
+.photo-link:hover app-asset-image {
+  transform: scale(1.025);
+}
+.photo-selection {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  cursor: pointer;
+  border-radius: 12px;
+  background: #fffffff2;
+}
+.badge {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  background: var(--paper);
+  padding: 7px 10px;
+  font-size: 11px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.approved {
+  color: #254b32;
+  background: #edf3ee;
+}
+.card-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  margin: 12px 0 8px;
+}
+.card-meta strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.card-meta span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.card-tags {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 8px 0 0;
+}
+
+@media (max-width: 1000px) {
+  :host(.compact) .badge {
+    font-size: 10px;
+    bottom: 7px;
+    left: 7px;
+  }
+}
+
+@media (max-width: 600px) {
+  .image {
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  :host(.compact) .image {
+    border-radius: 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .badge {
+    font-size: 10px;
+    bottom: 7px;
+    left: 7px;
+    padding: 5px 7px;
+  }
+}
+
+@media (max-width: 600px) {
+  .card-meta {
+    margin: 9px 0 6px;
+  }
+}
+
+@media (max-width: 600px) {
+  .card-meta span {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .photo-selection {
+    left: 2px;
+    top: 2px;
+    background: #ffffffed;
+  }
+}
+
+@media (max-width: 600px) {
+  :host(.compact) .card-tags {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .card-tags {
+    font-size: 11px;
+  }
+}
+
+:host(.compact) .card-meta span {
+  display: none;
+}
+
+.image app-asset-image {
+  min-height: 0;
+}
+
+.photo-selection input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ink);
+}
+
+.review-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+}
+@media (max-width: 600px) {
+  .review-badge {
+    bottom: 6px;
+    left: 4px;
+    transform-origin: left bottom;
+    transform: scale(0.9);
+  }
+}

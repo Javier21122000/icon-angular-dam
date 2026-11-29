@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
@@ -8,6 +9,7 @@ type HealthState = 'loading' | 'success' | 'error';
 @Component({
   selector: 'app-health-page',
   standalone: true,
+  imports: [RouterLink],
   templateUrl: './health-page.html',
   styleUrl: './health-page.scss',
 })

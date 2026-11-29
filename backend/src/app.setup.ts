@@ -10,6 +10,9 @@ export function configureApp(app: INestApplication): void {
   const config =
     app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
 
+  // nessuna indicazione sul framework nelle risposte
+  (app as NestExpressApplication).disable('x-powered-by');
+
   if (config.get('TRUST_PROXY', { infer: true })) {
     // un solo hop: il proxy della piattaforma di deploy
     (app as NestExpressApplication).set('trust proxy', 1);
@@ -28,7 +31,7 @@ export function configureApp(app: INestApplication): void {
       .get('FRONTEND_ORIGIN', { infer: true })
       .split(',')
       .map((o) => o.trim()),
-    // senza questo il browser nasconde Retry-After ad Angular nelle richieste cross-origin
-    exposedHeaders: ['Retry-After'],
+    // senza questo il browser nasconde questi header ad Angular nelle richieste cross-origin
+    exposedHeaders: ['Retry-After', 'Content-Disposition', 'X-Export-Count'],
   });
 }

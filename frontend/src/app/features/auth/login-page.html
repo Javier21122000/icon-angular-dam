@@ -1,5 +1,15 @@
+<section class="login-stage" aria-label="ICON, archivio fotografico">
+  <div class="stage-top">
+    <span>Photographic workspace</span><span>Scatta. Seleziona. Conserva.</span>
+  </div>
+  <a class="identity" routerLink="/" translate="no">ICON</a>
+  <div class="stage-bottom">
+    <p>Ogni scatto.<br />Il suo spazio.</p>
+    <span>Fotografia e produzione<br />e-commerce</span>
+  </div>
+</section>
 <main>
-  <a class="brand" routerLink="/">ICON</a>
+  <a class="brand" routerLink="/" translate="no">ICON</a>
   <h1>Accedi</h1>
   <p>Entra nel tuo spazio di lavoro fotografico.</p>
   @if (auth.reason() === 'expired') {
@@ -10,6 +20,7 @@
     <input
       id="email"
       type="email"
+      spellcheck="false"
       formControlName="email"
       autocomplete="username"
       maxlength="254"

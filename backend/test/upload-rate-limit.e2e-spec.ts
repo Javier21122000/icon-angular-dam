@@ -32,6 +32,7 @@ describe('Rate limit upload (e2e)', () => {
       UPLOAD_RATE_LIMIT: '3',
       UPLOAD_RATE_WINDOW_SECONDS: '60',
       LOGIN_RATE_LIMIT: '1000',
+      AI_ANALYZE_RATE_LIMIT: '2',
     });
     const { createTestApp } = await import('./support/test-app.js');
     const ctx = await createTestApp();
@@ -79,7 +80,9 @@ describe('Rate limit upload (e2e)', () => {
     expect(cors.headers['access-control-allow-origin']).toBe(
       'http://localhost:4200',
     );
-    expect(cors.headers['access-control-expose-headers']).toBe('Retry-After');
+    expect(cors.headers['access-control-expose-headers']).toBe(
+      'Retry-After,Content-Disposition,X-Export-Count',
+    );
 
     // un altro utente (stesso IP) non è bloccato
     await upload(tokenB).expect(201);
@@ -101,5 +104,20 @@ describe('Rate limit upload (e2e)', () => {
       .post('/api/assets')
       .attach('file', png, { filename: 'a.png', contentType: 'image/png' })
       .expect(401);
+  });
+
+  it('analisi: limite per utente indipendente da quello di upload', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const analyze = (token: string) =>
+      http()
+        .post(`/api/assets/${id}/analyze`)
+        .set('Authorization', `Bearer ${token}`);
+    // AI disattivata nei test: le prime due richieste arrivano al servizio (503)
+    await analyze(tokenA).expect(503);
+    await analyze(tokenA).expect(503);
+    const res = await analyze(tokenA).expect(429);
+    expect(res.body.code).toBe('RATE_LIMITED');
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    await analyze(tokenB).expect(503);
   });
 });

@@ -75,7 +75,7 @@ export class AssetMediaController {
       });
       return new StreamableFile(object.stream, {
         type: 'image/webp',
-        length: object.size,
+        ...(object.size !== undefined && { length: object.size }),
       });
     } catch (error) {
       if (error instanceof StorageObjectNotFoundError)

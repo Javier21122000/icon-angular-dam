@@ -1,6 +1,6 @@
 # PROGETTAZIONE — ICON
 
-> Versione 0.4 · Contratto API delle fasi 1–3 in `docs/API.md`
+> Versione 0.10 · Download dell’originale · Rinomina ed eliminazione · Ricerca parziale ed export esteso · AI multi-provider (Groq, OpenRouter) · Contratto API in `docs/API.md`, deploy in `docs/DEPLOY.md`
 >
 > Progetto di Javier Torres. Il documento definisce l'architettura, il modello dati e le funzionalità previste per ICON. Il codice e la documentazione API aggiornata saranno la fonte di verità per ciò che è effettivamente implementato.
 >
@@ -142,7 +142,8 @@ Rappresenta una singola fotografia valida archiviata.
 |---|---|---|
 | `id` | UUID | PK |
 | `ownerId` | UUID | FK → USER |
-| `originalName` | string | Nome originale, non usato come percorso di storage |
+| `originalName` | string | Nome originale, immutabile, non usato come percorso di storage |
+| `displayName` | string | Nome visualizzato, modificabile con la rinomina (estensione coerente con il formato) |
 | `mimeType` | string | `image/jpeg` oppure `image/png` |
 | `sizeBytes` | integer | Peso originale in byte |
 | `width` | integer | Dimensione originale in pixel |
@@ -175,6 +176,8 @@ Non è necessaria una tabella TAG separata nell'MVP: PostgreSQL consente un arra
 | `PENDING_REVIEW` | Da rivedere |
 | `APPROVED` | Approvata |
 | `REJECTED` | Scartata |
+
+**Scartata ≠ Eliminata.** `REJECTED` è una decisione di revisione, reversibile, e la foto resta in archivio. L'eliminazione (`DELETE`) rimuove definitivamente record e file.
 
 La revisione è indipendente dallo stato dell'AI. Un asset valido non viene automaticamente approvato dal modello. Lo stato può essere aggiornato da un operatore autenticato; nell'MVP la decisione è reversibile per correggere errori.
 
@@ -248,13 +251,97 @@ Il modello e il provider sono configurabili. Prima opzione: Gemma 4 multimodale 
 
 Usare timeout e retry limitati solo per errori transitori, rispettare i rate limit e impedire richieste concorrenti per lo stesso asset. Non sovrascrivere i dati approvati inavvertitamente. Se l'API AI risponde con errore o dati invalidi, salvare `FAILED`, mostrare un messaggio comprensibile e offrire Riprova. Non usare descrizioni inventate come fallback apparentemente reale.
 
+## Architettura multi-provider
+
+```mermaid
+flowchart LR
+    A[AssetAnalysisService] --> S[AiService<br/>orchestratore]
+    S -->|primario| G[GroqProvider]
+    S -->|fallback| O[OpenRouterProvider]
+    S -.->|futuro| C[Cloudflare Workers AI]
+    G & O --> B[OpenAiCompatibleProvider<br/>HTTP, timeout, errori]
+    S --> V[validateAiOutput<br/>schema e normalizzazione comuni]
+```
+
+- **Interfaccia comune** `AiProvider`: ogni adapter traduce la stessa richiesta (prompt, immagine, schema) nel formato del proprio servizio. Validazione e normalizzazione restano condivise, quindi l'output e il contratto API non dipendono dal provider.
+- **Ordine**: `AI_PROVIDER` (primario) e `AI_FALLBACK_PROVIDERS`.
+- **Condizioni sui dati**: ogni provider dichiara una `DataPolicy`. Un fallback con condizioni incompatibili con `AI_REQUIRE_ZDR` o `AI_DATA_COLLECTION` viene escluso all'avvio e non viene mai usato. Per OpenRouter i vincoli sono applicati dal servizio a ogni richiesta.
+- **Quote e indisponibilità** (stato in memoria, per una singola istanza):
+  - Le quote di richieste e di token, lette dagli header di Groq, sono valutate separatamente. Un provider senza quota sufficiente per la richiesta stimata viene saltato **senza chiamarlo**.
+  - Un 429 non viene mai ripetuto sullo stesso provider: mette il provider in pausa per `Retry-After`, o fino al ripristino della quota, e si passa al successivo.
+  - Errori transitori: al massimo `AI_MAX_RETRIES` nuovi tentativi; dopo `AI_PROVIDER_FAILURE_THRESHOLD` errori consecutivi, pausa di `AI_PROVIDER_COOLDOWN_SECONDS`.
+  - Timeout garantito per ogni richiesta.
+- **Sospensione**: se nessun provider autorizzato è disponibile, `POST /analyze` risponde `503 AI_SUSPENDED` con `Retry-After`, senza toccare l'asset. Upload e galleria non dipendono dall'AI.
+- **Tracciabilità**: per ogni risposta il log registra provider, modello effettivo, latenza, token, `finish_reason` e quote residue; mai credenziali né contenuti. L'asset salva `ai_provider` e `ai_model`, campi non esposti.
+- **Estensione**: un nuovo provider (es. Cloudflare Workers AI, API compatibile OpenAI) richiede una sottoclasse di `OpenAiCompatibleProvider`, una voce nel registro (`ai-provider.registry.ts`) e le sue variabili d'ambiente.
+
+## Implementazione (fase 4)
+
+Il contratto completo è in [API.md](API.md), nella sezione `POST /api/assets/:id/analyze`.
+
+- **Provider**:
+  - `AiModule` chiama l'API OpenRouter compatibile OpenAI (`/chat/completions`) con `fetch` nativo, senza SDK.
+  - Si configura con `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` e `AI_BASE_URL`.
+  - Con `AI_PROVIDER=disabled` (default) l'endpoint risponde `503 AI_UNAVAILABLE`. Con `openrouter`, chiave e modello sono obbligatori all'avvio.
+  - **Formato (`AI_RESPONSE_FORMAT`)**: `json_schema` (schema stretto) oppure `json_object` (modalità JSON semplice, con la struttura descritta nel prompt). In entrambi i casi `require_parameters: true` limita il routing agli endpoint che supportano il formato, e la validazione locale resta identica.
+  - **Zero Data Retention (`AI_REQUIRE_ZDR`, default `true`)**: aggiunge `provider.zdr: true`. Se il modello non ha endpoint ZDR, OpenRouter risponde 404 e l'analisi fallisce con `AI_NO_COMPATIBLE_PROVIDER`, senza nuovi tentativi né ripieghi meno restrittivi. Il comportamento è verificato con chiamate reali.
+  - **Compatibilità**: `npm run ai:check` e il log all'avvio confrontano modello, formato e ZDR con i metadati pubblici di OpenRouter.
+  - **Token e reasoning**: `AI_MAX_OUTPUT_TOKENS` (default 2048) e `AI_DISABLE_REASONING` (`reasoning: { enabled: false }`), per i modelli che ragionano di default e altrimenti restituiscono output vuoti o troncati. Ogni risposta registra nel log solo modello, provider, `finish_reason`, token e latenza.
+  - **Modello di collaudo scelto**: `nvidia/nemotron-3.5-super-vl:free` con JSON Schema, reasoning disattivato e `AI_DATA_COLLECTION=allow`. È una decisione esplicita del proprietario, solo per immagini sintetiche. Risultati in [AI-VALUTAZIONE.md](AI-VALUTAZIONE.md).
+  - **Gemma 4 26B gratuito** (`google/gemma-4-26b-a4b-it:free`): supportato con `json_object` e `AI_REQUIRE_ZDR=false`, cioè con una scelta esplicita. Non ha endpoint ZDR e non supporta JSON Schema. Vedi [AI-VALUTAZIONE.md](AI-VALUTAZIONE.md).
+  - Il modello non ha un valore predefinito: va scelto dopo la verifica di qualità, latenza, disponibilità e policy sui dati.
+- **Immagine inviata**: un JPEG di massimo 1024 px ricavato dalla preview, senza metadati. Nessun originale, nome file, EXIF o dato dell'utente. `AI_DATA_COLLECTION=deny` chiede a OpenRouter di usare solo provider che non conservano né riusano i dati.
+- **Tipologia di scatto**: il modello indica `su modello`, `manichino`, `still life` o `dettaglio` (oppure `null`). Il valore viene validato contro questo elenco chiuso e aggiunto ai tag; non ha una colonna dedicata.
+- **Output**:
+  - Si richiede un JSON Schema stretto (`AI_STRUCTURED_OUTPUT`), ma la risposta viene comunque validata in modo rigoroso.
+  - La validazione controlla che ci siano esattamente i sei campi previsti, con tipi e lunghezze corretti, e che la descrizione non superi due frasi.
+  - Una risposta non conforme viene rifiutata per intero (`AI_INVALID_RESPONSE`), senza completamenti né valori di ripiego.
+- **Robustezza**:
+  - Timeout per tentativo: `AI_TIMEOUT_MS`.
+  - Retry con backoff esponenziale solo per gli errori transitori (rete, 5xx, 429, timeout): `AI_MAX_RETRIES`, default 1. Viene rispettato `Retry-After` fino a 10 s.
+  - Richieste contemporanee verso il provider limitate da `AI_MAX_CONCURRENCY`.
+  - Rate limit per utente sull'endpoint: `AI_ANALYZE_RATE_LIMIT`.
+- **Stati e concorrenza**:
+  - L'avvio è un unico UPDATE condizionato, quindi una sola analisi per volta per ogni asset.
+  - Un `PROCESSING` rimasto bloccato oltre la durata massima teorica viene considerato interrotto (colonna `ai_started_at`).
+  - L'esito viene salvato solo se l'analisi è ancora quella avviata.
+  - Ripetere un'analisi `COMPLETED` richiede `force: true`. Lo stato di revisione non viene mai modificato dall'AI.
+  - In caso di errore restano i dati AI precedenti.
+  - Il modello che ha prodotto i dati viene registrato (`ai_model`, non esposto).
+- **Test**: un finto server OpenRouter locale permette di verificare il flusso HTTP reale (timeout, 429, errori, output non validi, concorrenza) senza servizi esterni. Le immagini dei test sono sintetiche, generate con Sharp.
+
+## Rinomina ed eliminazione
+
+- **Rinomina** (`PATCH /api/assets/:id/name`): aggiorna solo `display_name`. Nome originale, chiavi di storage, file, EXIF, stato e dati AI restano invariati. Galleria, dettaglio, ricerca (`q` cerca nel nome visualizzato e in quello originale) ed export usano il nuovo nome; il CSV aggiunge la colonna "Nome originale".
+- **Eliminazione** (`DELETE /api/assets/:id`), in un'unica transazione:
+  - un `DELETE` condizionato al proprietario e all'assenza di un'analisi AI in corso; se l'analisi è in corso la risposta è `409` e nulla viene eliminato;
+  - l'inserimento delle tre chiavi di storage nella tabella `storage_deletions` (outbox).
+- **Dopo il commit**, i file vengono rimossi.
+  - Se lo storage fallisce, anche solo in parte, le chiavi restano in coda.
+  - `StorageCleanupService` le riprova con attesa crescente (da 1 minuto a 1 ora), all'avvio e ogni `STORAGE_CLEANUP_INTERVAL_SECONDS`.
+  - Le chiamate allo storage avvengono fuori dalle transazioni.
+  - Il risultato: nessun record senza file e nessun file orfano definitivo.
+- **Limite noto:** non esiste un cestino né un ripristino, e l'eliminazione è definitiva.
+
+## Esportazione CSV (fase 5)
+
+Il CSV contiene nome file, tag, descrizione e stato degli asset dell'utente ed è generato interamente dal backend, senza paginazione lato client.
+- **`GET /api/assets/export.csv`:** intero archivio senza parametri, compatibile con la versione precedente. Oppure risultati filtrati con `status`, `tag` e `q`, che coprono anche le esportazioni "solo approvate", "da rivedere" e "scartate". Con `latest=N` esporta le ultime N.
+- **`POST /api/assets/export.csv`:** stessi campi nel body, più `ids` (fino a 1000 UUID validi e senza duplicati) per le fotografie selezionate. Gli ID che non appartengono all'utente vengono omessi.
+- L'header `X-Export-Count` indica le righe esportate.
+
+- Separatore `;`, BOM UTF-8 e righe CRLF, per l'apertura diretta in Excel con impostazioni italiane.
+- Ogni campo tra virgolette, con le virgolette interne raddoppiate.
+- Le celle che iniziano con `=`, `+`, `-`, `@`, tab o CR vengono neutralizzate con `'`.
+- La rotta è autenticata: il frontend la scarica come blob.
+
 ---
 
 # CONTROLLER ED ENDPOINT REST
 
 Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT tramite header `Authorization: Bearer <token>`. Date in ISO 8601 e campi mancanti espressi come `null`. Il contratto è da approvare prima che gli agenti lavorino in parallelo.
 
-**Il contratto dettagliato e implementato (fasi 1–3) è in [API.md](API.md)**, che è il riferimento per il frontend. Questa sezione ne riassume le scelte.
+**Il contratto dettagliato e implementato (fasi 1–5) è in [API.md](API.md)**, che è il riferimento per il frontend. Questa sezione ne riassume le scelte.
 
 | Metodo | Endpoint | Descrizione | Esito atteso |
 |---|---|---|---|
@@ -265,6 +352,9 @@ Prefisso comune `/api`. Payload JSON salvo upload multipart ed export CSV. JWT t
 | GET | `/api/assets` | Galleria paginata, filtrata | 200 |
 | GET | `/api/assets/:id` | Dettaglio singolo asset | 200 |
 | PATCH | `/api/assets/:id/status` | `{status}` | 200 |
+| PATCH | `/api/assets/:id/name` | `{name}`: rinomina il nome visualizzato | 200 |
+| DELETE | `/api/assets/:id` | Eliminazione definitiva di record e file | 204 |
+| GET | `/api/assets/:id/original` | File originale byte per byte, solo proprietario con JWT | 200 |
 | GET | `/api/assets/:id/thumbnail` | Thumbnail WebP tramite URL firmato (`exp`, `sig`) | 200 |
 | GET | `/api/assets/:id/preview` | Preview WebP tramite URL firmato (`exp`, `sig`) | 200 |
 | POST | `/api/assets/:id/analyze` | Avvia o riprova analisi AI | 200 |
@@ -298,7 +388,13 @@ Tutte le rotte richiedono il JWT per default; sono pubbliche soltanto `GET /api/
 
 `GET /api/auth/me`: restituisce `{id,email,displayName}`, la stessa forma di `user` nel login. `401 UNAUTHORIZED` se il token manca, non è valido, è scaduto o appartiene a un utente non più esistente: il frontend torna al login.
 
-Query galleria: `page` (default 1), `limit` (default 24, massimo 100), `status`, `tag`, opzionale `q` per il nome del file. Ordinamento stabile: data di caricamento decrescente, ID come spareggio. I filtri si combinano con AND. Tag confrontati in forma normalizzata.
+Query galleria: `page` (default 1), `limit` (default 24, massimo 100), `status`, `tag`, `q`. Ordinamento stabile: data di caricamento decrescente, ID come spareggio. I filtri si combinano con AND.
+
+**Ricerca**, con una sola implementazione condivisa da galleria ed export:
+- `tag` cerca per corrispondenza parziale su ciascun tag, senza distinzione maiuscole/minuscole: `tazz` trova `tazzina`. Usa `EXISTS (… unnest(tags) … ILIKE …)`, così non confronta l'intera lista dei tag.
+- `q` cerca in nome file, tag e descrizione.
+- Le query sono parametrizzate, `%` e `_` dell'utente sono letterali e il filtro per proprietario è sempre presente.
+- Per volumi elevati si potrà aggiungere un indice trigram (`pg_trgm`), senza cambiare il contratto.
 
 Risposta galleria:
 
@@ -315,7 +411,7 @@ Risposta galleria:
 
 Decisioni implementate:
 
-- **URL delle immagini**: URL assoluti firmati con HMAC-SHA256 e scadenza (`MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, default 15 minuti con arrotondamento per favorire la cache). Un `<img>` non può inviare l'header `Authorization`: la firma, emessa solo nelle risposte autenticate al proprietario, sostituisce il JWT per thumbnail e preview. Con lo storage remoto si potranno usare gli URL firmati del bucket, senza cambiare il contratto. L'originale non è esposto nell'MVP.
+- **URL delle immagini**: URL assoluti firmati con HMAC-SHA256 e scadenza (`MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, default 15 minuti con arrotondamento per favorire la cache). Un `<img>` non può inviare l'header `Authorization`: la firma, emessa solo nelle risposte autenticate al proprietario, sostituisce il JWT per thumbnail e preview. Con lo storage remoto si potranno usare gli URL firmati del bucket, senza cambiare il contratto. L'originale si scarica solo con il JWT del proprietario (`GET /api/assets/:id/original`): byte identici, MIME registrato all'upload, nome di download uguale al nome visualizzato, `Cache-Control: no-store`; 404 uniforme per asset altrui o mancanti.
 - **`capturedAt`**: ora locale della fotocamera `YYYY-MM-DDTHH:mm:ss`, senza fuso. Gli EXIF raramente indicano il fuso: convertirla in UTC significherebbe inventarlo. Nel DB è `timestamp without time zone`.
 - **`width`/`height`**: dimensioni come visualizzate, cioè dopo l'orientamento EXIF.
 - **Upload**: un file per richiesta; il tipo si rileva dai magic bytes; decodifica completa con Sharp (`failOn: 'truncated'`); limite di pixel verificato sull'header prima della decodifica; varianti WebP sRGB senza EXIF (thumbnail 400 px, preview 1600 px, mai ingrandite); originale salvato byte per byte. In caso di errore la compensazione rimuove i file già scritti e non crea record.
@@ -350,7 +446,7 @@ Codici principali: `400 INVALID_INPUT`, `401 UNAUTHORIZED`, `401 INVALID_CREDENT
 - Esportazione CSV con escaping corretto di separatori, virgolette e newline; neutralizzare celle che potrebbero essere interpretate come formule da Excel.
 - Usare dati sintetici o di cui si disponga dei necessari diritti negli ambienti dimostrativi. Applicare criteri di accesso, conservazione e cancellazione appropriati agli asset gestiti.
 
-File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET` (almeno 32 caratteri), `JWT_EXPIRES_IN`, `BCRYPT_ROUNDS`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`, `UPLOAD_RATE_LIMIT`, `UPLOAD_RATE_WINDOW_SECONDS`, `TRUST_PROXY`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `DEMO_DISPLAY_NAME`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `STORAGE_LOCAL_DIR`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, `PUBLIC_API_URL`, `AI_API_KEY`, `AI_MODEL`, `MAX_UPLOAD_BYTES` (default 25 MB), `MAX_IMAGE_PIXELS` (default 100 MP), `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
+File `.env` locale escluso da Git; `.env.example` con chiavi senza valori reali. Esempio nomi: `DATABASE_URL`, `JWT_SECRET` (almeno 32 caratteri), `JWT_EXPIRES_IN`, `BCRYPT_ROUNDS`, `LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`, `UPLOAD_RATE_LIMIT`, `UPLOAD_RATE_WINDOW_SECONDS`, `TRUST_PROXY`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `DEMO_DISPLAY_NAME`, `FRONTEND_ORIGIN`, `STORAGE_PROVIDER`, `STORAGE_LOCAL_DIR`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STORAGE_BUCKET`, `MEDIA_URL_SECRET`, `MEDIA_URL_TTL_SECONDS`, `PUBLIC_API_URL`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_BASE_DELAY_MS`, `AI_MAX_CONCURRENCY`, `AI_STRUCTURED_OUTPUT`, `AI_DATA_COLLECTION`, `AI_ANALYZE_RATE_LIMIT`, `AI_ANALYZE_RATE_WINDOW_SECONDS`, `MAX_UPLOAD_BYTES` (default 25 MB), `MAX_IMAGE_PIXELS` (default 100 MP), `DATABASE_SSL`, `DATABASE_SSL_CA`. Non pubblicare credenziali reali nel README.
 
 ---
 
@@ -382,7 +478,14 @@ Le thumbnail sono caricate in lazy loading e mantengono un rapporto d'aspetto co
 
 Database locale `icon_dam_db` separato dagli altri progetti. Verificare connessione tramite `/api/health` e test di integrazione prima di sviluppare feature. Le migrazioni si applicano in modo esplicito; seed idempotente dell'utente demo. In produzione la connessione usa TLS con verifica del certificato (`DATABASE_SSL=true`, eventuale CA del provider in `DATABASE_SSL_CA`). In produzione evitare reset, sincronizzazione distruttiva e migrazioni non verificate.
 
-In locale lo storage può essere una directory fuori dalle risorse statiche pubbliche, accessibile soltanto via `StorageService`. Online si sostituisce il provider con un bucket privato persistente. Le immagini non sono BLOB nel database. PostgreSQL conserva i metadati e le chiavi degli oggetti.
+Le migrazioni si scrivono a mano o, se generate, si rivedono riga per riga. Il confronto automatico di TypeORM (`migration:generate`) non coincide con lo schema reale, per due scelte intenzionali:
+
+- indici e vincoli `CHECK` (`IDX_assets_owner_created`, `IDX_assets_owner_status`, `IDX_storage_deletions_next_attempt`, `CHK_users_email_normalized`, `CHK_assets_*`) sono definiti solo nelle migrazioni, non nei decoratori delle entità;
+- `assets.captured_at` è `timestamp` nel database, mentre l'entità la dichiara `varchar`: il parser `pg` in `typeorm.options.ts` restituisce il valore grezzo, così l'ora EXIF senza fuso non viene convertita.
+
+Una migrazione generata proporrebbe quindi di eliminare quegli indici e vincoli e di ricreare `captured_at` (`DROP COLUMN` + `ADD`), con perdita delle date di scatto. Queste istruzioni non vanno mai accettate.
+
+In locale lo storage può essere una directory fuori dalle risorse statiche pubbliche, accessibile soltanto via `StorageService`. Online si sostituisce il provider con un bucket privato persistente: `STORAGE_PROVIDER=supabase`, tramite l'API REST di Supabase Storage con la chiave `service_role`. All'avvio l'API verifica che il bucket esista e sia privato, altrimenti non parte. Le immagini restano servite dall'API con URL firmati, quindi il contratto non cambia. In produzione lo storage locale è rifiutato. Procedura completa e variabili: [DEPLOY.md](DEPLOY.md). Le immagini non sono BLOB nel database. PostgreSQL conserva i metadati e le chiavi degli oggetti.
 
 Deploy previsto: Render Static Site per Angular (fallback SPA), Render Web Service per NestJS, Supabase PostgreSQL e Storage. Configurare origin, connessione DB, segreti e bucket. I piani gratuiti hanno vincoli di cold start, quote e possibili pause: verificare il risveglio, la persistenza di foto e DB dopo un riavvio, l'accesso da una sessione pulita e la capienza. L'obiettivo è mantenere l'applicazione accessibile e monitorare l'utilizzo delle risorse.
 
@@ -470,8 +573,8 @@ Regole da riportare in `AGENTS.md` e nelle istruzioni Claude/Copilot:
 
 # STATO DEL PROGETTO
 
-DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest. Contratto asset (upload, galleria, dettaglio, stati, URL firmati delle immagini) documentato in `docs/API.md`, in attesa di approvazione.
+DECISO: nome ICON, repository `icon-angular-dam`, Angular/NestJS/PostgreSQL, approccio desktop-first, scope e architettura iniziale, contratto di autenticazione (`/api/auth/login`, `/api/auth/me`) e formato degli errori, test backend con Vitest. Contratto asset (upload, galleria, dettaglio, stati, URL firmati delle immagini) approvato e documentato in `docs/API.md`. Contratto di analisi AI ed export CSV documentato in `docs/API.md`, in attesa di approvazione.
 
 DA IMPLEMENTARE: tutte le funzionalità e i test della roadmap. Nessun gate di implementazione è dichiarato superato in questo documento.
 
-DA CONFERMARE: versione definitiva delle dipendenze, modello e provider AI, configurazione di storage e deploy, priorità delle evoluzioni successive.
+DA CONFERMARE: versione definitiva delle dipendenze, modello AI per la produzione con immagini riservate (ZDR e `deny` richiedono un modello a pagamento),  primo deploy reale su Render e Supabase, configurazione di storage e deploy, priorità delle evoluzioni successive.

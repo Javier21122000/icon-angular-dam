@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { plainToInstance, Transform, Type } from 'class-transformer';
+import { AI_PROVIDER_IDS } from '../ai/providers/ai-provider.js';
 import {
   IsBoolean,
   IsIn,
@@ -8,16 +9,30 @@ import {
   IsString,
   IsUrl,
   Matches,
+  MaxLength,
   MinLength,
   Max,
   Min,
   validateSync,
 } from 'class-validator';
 
+/** Legge il valore grezzo: la conversione implicita trasformerebbe "false" in true. */
+const toBoolean = ({
+  obj,
+  key,
+}: {
+  obj: Record<string, unknown>;
+  key: string;
+}) => {
+  const raw = obj[key];
+  return typeof raw === 'string' ? raw.toLowerCase() === 'true' : raw;
+};
+
 /**
  * Variabili d'ambiente del backend. Vengono validate all'avvio: se manca
  * qualcosa di obbligatorio l'applicazione si ferma con un messaggio chiaro.
- * Le variabili dell'AI verranno aggiunte nella fase 4. DEMO_* sono lette solo dallo script di seed.
+ * Ogni provider AI usato (primario o fallback) richiede le proprie credenziali:
+ * openrouter → AI_API_KEY e AI_MODEL; groq → GROQ_API_KEY e GROQ_MODEL. DEMO_* sono lette solo dallo script di seed.
  */
 export class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
@@ -117,9 +132,48 @@ export class EnvironmentVariables {
   @IsBoolean()
   TRUST_PROXY: boolean = false;
 
-  /** Provider di storage: per ora solo filesystem locale. */
-  @IsIn(['local'])
+  /** `local` (filesystem, sviluppo) oppure `supabase` (bucket privato, deploy). */
+  @IsIn(['local', 'supabase'])
   STORAGE_PROVIDER: string = 'local';
+
+  /** URL del progetto Supabase (es. https://xyzcompany.supabase.co). */
+  @IsOptional()
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
+  SUPABASE_URL?: string;
+
+  /** Chiave service_role: solo lato server, mai nel frontend né nei log. */
+  @IsOptional()
+  @IsString()
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+
+  /** Nome del bucket PRIVATO che contiene originali, thumbnail e preview. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9][a-z0-9._-]{1,62}$/, {
+    message: 'STORAGE_BUCKET non valido',
+  })
+  STORAGE_BUCKET?: string;
+
+  /**
+   * Intervallo della pulizia degli oggetti di storage rimasti da rimuovere
+   * dopo un'eliminazione non riuscita, in secondi (0 = solo all'eliminazione).
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(86400)
+  STORAGE_CLEANUP_INTERVAL_SECONDS: number = 300;
+
+  /** Timeout delle richieste allo storage remoto fino alla risposta, in millisecondi. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(100)
+  @Max(120000)
+  STORAGE_TIMEOUT_MS: number = 30000;
 
   /** Directory dello storage locale (fuori da risorse statiche, esclusa da Git). */
   @IsString()
@@ -159,6 +213,181 @@ export class EnvironmentVariables {
     protocols: ['http', 'https'],
   })
   PUBLIC_API_URL: string = 'http://localhost:3000';
+
+  /** Provider AI primario. `disabled` (default): POST /analyze risponde 503 AI_UNAVAILABLE. */
+  @IsIn(['disabled', ...AI_PROVIDER_IDS])
+  AI_PROVIDER: string = 'disabled';
+
+  /**
+   * Fallback in ordine, separati da virgola (es. "openrouter"). Usati solo se
+   * il primario non è disponibile e solo se le loro condizioni sui dati sono
+   * compatibili con AI_REQUIRE_ZDR / AI_DATA_COLLECTION.
+   */
+  @IsOptional()
+  @Matches(
+    new RegExp(
+      `^\\s*(${AI_PROVIDER_IDS.join('|')})?(\\s*,\\s*(${AI_PROVIDER_IDS.join('|')}))*\\s*$`,
+    ),
+    {
+      message: `AI_FALLBACK_PROVIDERS: valori ammessi ${AI_PROVIDER_IDS.join(', ')}`,
+    },
+  )
+  AI_FALLBACK_PROVIDERS: string = '';
+
+  /** Chiave OpenRouter: solo lato server, mai nel frontend né nei log. */
+  @IsOptional()
+  @IsString()
+  AI_API_KEY?: string;
+
+  /** ID del modello multimodale del provider (es. da openrouter.ai/models). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  AI_MODEL?: string;
+
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
+  AI_BASE_URL: string = 'https://openrouter.ai/api/v1';
+
+  /** Timeout di ogni singola richiesta al provider, in millisecondi. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(100)
+  @Max(120000)
+  AI_TIMEOUT_MS: number = 30000;
+
+  /** Ripetizioni dopo il primo tentativo, solo per errori transitori. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  AI_MAX_RETRIES: number = 1;
+
+  /** Attesa base del backoff esponenziale tra i tentativi, in millisecondi. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(30000)
+  AI_RETRY_BASE_DELAY_MS: number = 1000;
+
+  /** Richieste contemporanee massime verso il provider (tutti gli utenti). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  AI_MAX_CONCURRENCY: number = 2;
+
+  /**
+   * Formato richiesto al modello. `json_schema`: schema stretto (solo endpoint
+   * con `structured_outputs`). `json_object`: modalità JSON semplice, per i
+   * modelli che non supportano lo schema (es. Gemma 4 26B gratuito).
+   * In entrambi i casi l'output viene validato rigorosamente lato server.
+   */
+  @IsIn(['json_schema', 'json_object'])
+  AI_RESPONSE_FORMAT: string = 'json_schema';
+
+  /**
+   * Zero Data Retention: OpenRouter instrada solo verso endpoint ZDR. Se il
+   * modello non ne ha, la richiesta fallisce (AI_NO_COMPATIBLE_PROVIDER):
+   * il vincolo non viene mai allentato automaticamente.
+   */
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  AI_REQUIRE_ZDR: boolean = true;
+
+  /**
+   * Limite dei token di output. Va lasciato margine: i modelli con reasoning
+   * possono consumare token prima della risposta e restituirla vuota o troncata.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(64)
+  @Max(32768)
+  AI_MAX_OUTPUT_TOKENS: number = 2048;
+
+  /**
+   * Reasoning disattivato per la classificazione (default true): OpenRouter
+   * `reasoning: { enabled: false }` (con require_parameters, solo endpoint che
+   * supportano il parametro); Groq `reasoning_effort: "none"`.
+   */
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  AI_DISABLE_REASONING: boolean = true;
+
+  /** `deny`: OpenRouter usa solo provider che non conservano né riusano i dati. */
+  @IsIn(['deny', 'allow'])
+  AI_DATA_COLLECTION: string = 'deny';
+
+  /** Analisi consentite per utente nella finestra. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  AI_ANALYZE_RATE_LIMIT: number = 30;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  AI_ANALYZE_RATE_WINDOW_SECONDS: number = 60;
+
+  /** Pausa di un provider dopo un 429 senza indicazioni o errori ripetuti, in secondi. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3600)
+  AI_PROVIDER_COOLDOWN_SECONDS: number = 60;
+
+  /** Errori transitori consecutivi prima di mettere in pausa un provider. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  AI_PROVIDER_FAILURE_THRESHOLD: number = 3;
+
+  /** Chiave Groq (console.groq.com): solo lato server. */
+  @IsOptional()
+  @IsString()
+  GROQ_API_KEY?: string;
+
+  /** Modello multimodale Groq, es. qwen/qwen3.8-27b. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  GROQ_MODEL?: string;
+
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
+  GROQ_BASE_URL: string = 'https://api.groq.com/openai/v1';
+
+  /** json_schema (strict, supportato da qwen/qwen3.8-27b) oppure json_object. */
+  @IsIn(['json_schema', 'json_object'])
+  GROQ_RESPONSE_FORMAT: string = 'json_schema';
+
+  /**
+   * Dichiarazione: Zero Data Retention attivata in Groq Console → Data Controls.
+   * Solo con true Groq è utilizzabile quando AI_REQUIRE_ZDR=true.
+   */
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  GROQ_ZDR_ENABLED: boolean = false;
+}
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
 }
 
 export function validateEnv(
@@ -178,6 +407,76 @@ export function validateEnv(
       )
       .join('\n');
     throw new Error(`Configurazione ambiente non valida:\n${details}`);
+  }
+  const crossErrors: string[] = [];
+  if (instance.STORAGE_PROVIDER === 'supabase') {
+    const missing = (
+      ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'STORAGE_BUCKET'] as const
+    ).filter((k) => !instance[k]?.trim());
+    if (missing.length) {
+      crossErrors.push(
+        `${missing.join(', ')} obbligatorie con STORAGE_PROVIDER=supabase`,
+      );
+    }
+  }
+  if (instance.NODE_ENV === 'production') {
+    // vincoli del deploy (vedi docs/DEPLOY.md)
+    if (instance.STORAGE_PROVIDER !== 'supabase') {
+      crossErrors.push(
+        'in produzione STORAGE_PROVIDER deve essere supabase: il filesystem del servizio non è persistente',
+      );
+    }
+    const dbHost = safeHost(instance.DATABASE_URL);
+    if (
+      !instance.DATABASE_SSL &&
+      !['localhost', '127.0.0.1'].includes(dbHost)
+    ) {
+      crossErrors.push(
+        'in produzione DATABASE_SSL deve essere true per un database remoto',
+      );
+    }
+    for (const key of ['PUBLIC_API_URL'] as const) {
+      if (!instance[key].startsWith('https://'))
+        crossErrors.push(`in produzione ${key} deve usare https`);
+    }
+    if (
+      instance.FRONTEND_ORIGIN.split(',').some(
+        (o) => !o.trim().startsWith('https://'),
+      )
+    ) {
+      crossErrors.push(
+        'in produzione FRONTEND_ORIGIN deve contenere solo origin https',
+      );
+    }
+  }
+  if (crossErrors.length) {
+    throw new Error(
+      `Configurazione ambiente non valida:\n- ${crossErrors.join('\n- ')}`,
+    );
+  }
+  const credentials: Record<
+    string,
+    readonly ('AI_API_KEY' | 'AI_MODEL' | 'GROQ_API_KEY' | 'GROQ_MODEL')[]
+  > = {
+    openrouter: ['AI_API_KEY', 'AI_MODEL'],
+    groq: ['GROQ_API_KEY', 'GROQ_MODEL'],
+  };
+  const used =
+    instance.AI_PROVIDER === 'disabled'
+      ? []
+      : [
+          instance.AI_PROVIDER,
+          ...instance.AI_FALLBACK_PROVIDERS.split(',').map((p) => p.trim()),
+        ];
+  for (const provider of new Set(used.filter(Boolean))) {
+    const missing = (credentials[provider] ?? []).filter(
+      (k) => !instance[k]?.trim(),
+    );
+    if (missing.length > 0) {
+      throw new Error(
+        `Configurazione ambiente non valida:\n- ${missing.join(', ')} obbligatorie con il provider AI ${provider}`,
+      );
+    }
   }
   return instance;
 }

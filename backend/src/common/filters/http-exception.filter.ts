@@ -31,8 +31,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
     const body = this.toBody(exception);
+    const retryAfter = retryAfterSeconds(exception);
     void drainRequest(request, this.maxDrainBytes).then((canRespond) => {
       if (canRespond && !response.headersSent) {
+        if (retryAfter !== undefined)
+          response.setHeader('Retry-After', String(retryAfter));
         response.status(body.statusCode).json(body);
       }
     });
@@ -69,4 +72,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (Array.isArray(custom.details)) body.details = custom.details;
     return body;
   }
+}
+
+/** `retryAfterSeconds` nella risposta dell'eccezione → header Retry-After (non nel body). */
+function retryAfterSeconds(exception: unknown): number | undefined {
+  if (!(exception instanceof HttpException)) return undefined;
+  const res = exception.getResponse() as { retryAfterSeconds?: unknown };
+  const v =
+    typeof res === 'object' && res !== null ? res.retryAfterSeconds : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0
+    ? Math.ceil(v)
+    : undefined;
 }

@@ -1,10 +1,12 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
+import { timeout } from 'rxjs';
 import { inject, Injectable } from '@angular/core';
 import { API_BASE_URL } from '../../core/api/api.config';
 export type AssetStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
 export interface Asset {
   id: string;
   originalName: string;
+  displayName: string;
   mimeType: 'image/jpeg' | 'image/png';
   sizeBytes: number;
   width: number;
@@ -16,6 +18,7 @@ export interface Asset {
   updatedAt: string;
   aiStatus: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   aiErrorCode: string | null;
+  aiAnalyzedAt: string | null;
   color: string | null;
   productType: string | null;
   background: string | null;
@@ -56,6 +59,40 @@ export class AssetService {
       {
         status,
       },
+    );
+  }
+  rename(id: string, name: string) {
+    return this.http.patch<AssetDetailResponse>(
+      `${this.base}/assets/${encodeURIComponent(id)}/name`,
+      { name },
+    );
+  }
+  delete(id: string) {
+    return this.http.delete<void>(`${this.base}/assets/${encodeURIComponent(id)}`);
+  }
+  original(id: string) {
+    return this.http.get(`${this.base}/assets/${encodeURIComponent(id)}/original`, {
+      responseType: 'blob',
+      observe: 'response',
+    });
+  }
+  analyze(id: string) {
+    return this.http
+      .post<AssetDetailResponse>(`${this.base}/assets/${encodeURIComponent(id)}/analyze`, {})
+      .pipe(timeout(120000));
+  }
+  exportCsv(filters: Record<string, string>) {
+    return this.http.get(`${this.base}/assets/export.csv`, {
+      params: new HttpParams({ fromObject: filters }),
+      responseType: 'blob',
+      observe: 'response',
+    });
+  }
+  exportSelected(ids: string[]) {
+    return this.http.post(
+      `${this.base}/assets/export.csv`,
+      { ids },
+      { responseType: 'blob', observe: 'response' },
     );
   }
   upload(file: File) {

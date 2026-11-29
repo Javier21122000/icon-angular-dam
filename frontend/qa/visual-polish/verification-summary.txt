@@ -1,0 +1,23 @@
+Sintesi degli output eseguiti il 29 novembre 2026 (Europe/Rome).
+
+npm test
+Test Files 7 passed (7)
+Tests 50 passed (50)
+Duration 1.49s
+
+npm run typecheck
+PASS, exit 0; output in typecheck.txt
+
+npm run build
+PASS, nessun warning di budget
+Initial total 287.64 kB; estimated transfer 79.20 kB
+Output dist/icon/browser
+
+Browser production build + real API
+polish-result.txt: 44 records PASS (16 functional, 20 responsive, 8 axe)
+Axe: 0 violations, 0 incomplete
+upload-safe-result.txt: 3 records PASS; statuses 201, 201, 415
+2 AI requests deliberately blocked before backend; providerCalls 0
+
+git diff --check -- frontend
+PASS, exit 0

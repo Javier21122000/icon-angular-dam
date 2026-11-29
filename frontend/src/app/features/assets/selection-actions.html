@@ -1,0 +1,77 @@
+<div class="selection-actions" role="group" aria-label="Azioni sulle fotografie selezionate">
+  <button type="button" class="quiet" [disabled]="selecting() || deleting()" (click)="selectAll()">
+    <app-icon name="check" />{{
+      selecting() ? 'Selezione in corso…' : 'Seleziona tutti i risultati'
+    }}
+  </button>
+  <button
+    type="button"
+    class="quiet"
+    [disabled]="!context.selected().size || selecting() || deleting()"
+    (click)="exportSelected.emit()"
+  >
+    <app-icon name="export" />Esporta selezionate
+  </button>
+  <button
+    type="button"
+    class="destructive"
+    [disabled]="!context.selected().size || selecting() || deleting()"
+    (click)="openDelete()"
+  >
+    <app-icon name="trash" />Elimina selezionate
+  </button>
+  <button
+    type="button"
+    class="quiet"
+    [disabled]="!context.selected().size || selecting() || deleting()"
+    (click)="context.clear()"
+  >
+    Deseleziona tutto
+  </button>
+</div>
+@if (context.selected().size > 1000) {
+  <p>
+    Il CSV accetta al massimo 1.000 fotografie selezionate per esportazione. Riduci la selezione per
+    esportarla; l’eliminazione può operare sull’intera selezione.
+  </p>
+}
+@if (message()) {
+  <p role="status">{{ message() }}</p>
+}
+<dialog
+  #dialog
+  aria-labelledby="bulk-delete-title"
+  aria-describedby="bulk-delete-description"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <h2 id="bulk-delete-title">Elimina {{ snapshot().length }} fotografie definitivamente</h2>
+  <p id="bulk-delete-description">
+    Verranno eliminati originali, anteprime e dati delle sole {{ snapshot().length }} fotografie
+    selezionate al momento dell’apertura. Non potrai annullare questa operazione.
+  </p>
+  @if (confirmed()) {
+    <p role="status">
+      {{ succeeded() }} eliminate · {{ failures().length }} non eliminate ·
+      {{ snapshot().length - succeeded() - failures().length }}
+      {{ deleting() ? 'in attesa' : 'non elaborate' }}.
+    </p>
+    @if (failures().length) {
+      <p>Le fotografie non eliminate restano selezionate.</p>
+      <ul>
+        @for (failure of failures(); track failure.id) {
+          <li>{{ failure.id }} — {{ failure.message }}</li>
+        }
+      </ul>
+    }
+  }
+  <footer>
+    <button type="button" class="quiet" autofocus [disabled]="deleting()" (click)="close()">
+      {{ confirmed() ? 'Chiudi' : 'Annulla' }}
+    </button>
+    @if (!confirmed()) {
+      <button type="button" class="destructive" (click)="deleteSelected()">
+        Elimina {{ snapshot().length }} fotografie
+      </button>
+    }
+  </footer>
+</dialog>

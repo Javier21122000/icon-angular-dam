@@ -1,0 +1,291 @@
+.upload-area {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 24px;
+  border: 1px dashed #b5b5bc;
+  border-radius: 16px;
+  background: #f9f9fa;
+}
+.upload-area h2 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+.upload-area p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+  color: var(--muted);
+}
+.upload-area .button {
+  flex-shrink: 0;
+  font-size: 12px;
+  background: var(--paper);
+}
+.dragging {
+  background: #e8e8ed;
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+.queue {
+  margin: 14px 0 0;
+  padding: 20px 24px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 3px 12px #00000003;
+}
+.queue header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.queue h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.queue h2 span {
+  color: var(--muted);
+  margin-left: 6px;
+}
+.queue-actions {
+  display: flex;
+  gap: 8px;
+}
+.queue-actions button {
+  font-size: 12px;
+  padding: 8px 12px;
+}
+.queue-scroll {
+  max-height: 280px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 12px;
+}
+.queue-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
+}
+.queue-row strong {
+  flex: 1;
+  min-width: 150px;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.queue-row span {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.queue-row > a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.queue-row p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+}
+.queue > p {
+  font-size: 12px;
+  margin: 12px 0 0;
+  color: var(--muted);
+}
+progress {
+  accent-color: var(--ink);
+  width: 140px;
+  height: 5px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.pause-notice {
+  padding: 12px;
+  background: var(--ground);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.overall {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+.overall progress {
+  flex-basis: 100%;
+  width: 100%;
+}
+@media (max-width: 700px) {
+  .upload-area {
+    padding: 18px;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .upload-area .button {
+    width: 100%;
+  }
+  .queue {
+    padding: 18px;
+  }
+  .queue-actions {
+    flex-wrap: wrap;
+  }
+  .queue-row strong {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .upload-area .button {
+    display: none;
+  }
+  .upload-area {
+    padding: 16px 18px;
+  }
+  .upload-area h2 {
+    font-size: 14px;
+  }
+}
+.import-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.file-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.file-heading strong {
+  min-width: 0;
+}
+.file-heading small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11px;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.file-heading .success {
+  color: #23603c;
+}
+.file-heading .failure {
+  color: #a02929;
+}
+.file-transfer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  color: var(--muted);
+}
+.file-transfer progress {
+  width: min(300px, 50%);
+}
+.file-ai {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.file-ai a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.batch-summary {
+  padding: 12px;
+  background: var(--ground);
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.batch-summary strong {
+  color: var(--ink);
+}
+.batch-summary span {
+  display: block;
+}
+.batch-summary.has-errors {
+  background: #fff4da;
+  border: 1px solid #e8d3a8;
+}
+.queue-row {
+  content-visibility: visible;
+}
+.rejected progress {
+  accent-color: var(--danger);
+}
+.import-message {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--muted);
+}
+progress {
+  appearance: none;
+  background: #e8e8ed;
+}
+progress::-webkit-progress-bar {
+  background: #e8e8ed;
+}
+progress::-webkit-progress-value {
+  background: var(--ink);
+}
+progress::-moz-progress-bar {
+  background: var(--ink);
+}
+.rejected progress::-webkit-progress-value {
+  background: var(--danger);
+}
+@media (max-width: 700px) {
+  .import-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .import-actions .button {
+    width: auto;
+    flex: 1;
+  }
+  .file-heading {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .file-heading strong {
+    flex: 1;
+    flex-basis: auto;
+  }
+  .file-heading > span {
+    margin-left: 30px;
+    flex-basis: 100%;
+  }
+  .queue-actions {
+    gap: 6px;
+  }
+}
+@media (max-width: 600px) {
+  .upload-area .import-actions .button {
+    display: inline-flex;
+    font-size: 11px;
+    padding: 10px;
+  }
+  .queue-scroll {
+    max-height: 360px;
+  }
+}

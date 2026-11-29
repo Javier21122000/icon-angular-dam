@@ -1,0 +1,31 @@
+<label class="photo-selection"
+  ><input
+    type="checkbox"
+    [checked]="context.selected().has(asset().id)"
+    (change)="toggle($event)"
+  /><span class="sr-only">Seleziona {{ asset().displayName || asset().originalName }}</span></label
+>
+<a
+  class="photo-link"
+  [routerLink]="['/assets', asset().id]"
+  [queryParams]="queryParams()"
+  (click)="context.rememberScroll(queryParams())"
+>
+  <div class="image">
+    <app-asset-image
+      [url]="asset().thumbnailUrl"
+      [alt]="asset().displayName || asset().originalName"
+      [interactive]="false"
+    /><app-review-status class="review-badge" [status]="asset().status" />
+  </div>
+  <div class="card-meta">
+    <strong [title]="asset().displayName || asset().originalName">{{
+      asset().displayName || asset().originalName
+    }}</strong><span>{{ asset().width }} × {{ asset().height }}</span>
+  </div>
+</a>
+<app-ai-status
+  [status]="analysis.view(asset()).aiStatus"
+  [waiting]="['queued', 'paused'].includes(analysis.tasks()[asset().id]?.phase || '')"
+/>
+<p class="card-tags">{{ analysis.view(asset()).tags.join(', ') }}</p>

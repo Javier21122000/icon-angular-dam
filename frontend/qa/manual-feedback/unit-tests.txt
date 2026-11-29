@@ -1,0 +1,25 @@
+
+> icon@0.0.0 pretest
+> npm run configure
+
+
+> icon@0.0.0 configure
+> node scripts/configure.mjs
+
+
+> icon@0.0.0 test
+> ng test --watch=false
+
+❯ Building...
+✔ Building...
+Application bundle generation complete. [2.803 seconds] - 2026-11-29T13:18:36.619Z
+
+
+ RUN  v5.1.2 <repo>/frontend
+
+
+ Test Files  8 passed (8)
+      Tests  63 passed (63)
+   Start at  14:18:36
+   Duration  1.86s (environment 56%, setup 21%, tests 9%, transform 8%, import 6%)
+

@@ -1,0 +1,129 @@
+dialog {
+  z-index: 100;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 24px 90px #0003;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #0005;
+}
+header {
+  display: flex;
+  align-items: start;
+  gap: 16px;
+  justify-content: space-between;
+}
+h2 {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+  margin: 0 0 8px;
+}
+p {
+  font-size: 13px;
+  color: var(--muted);
+}
+fieldset {
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 6px;
+}
+legend {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.export-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.export-option:has(:checked) {
+  border-color: var(--line);
+  background: var(--ground);
+}
+.export-option:hover {
+  background: var(--ground);
+}
+.export-option input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.export-option strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.export-option span span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+small {
+  margin-left: 6px;
+  background: var(--line);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.latest {
+  margin: 8px 12px;
+}
+.latest input {
+  max-width: 160px;
+}
+.selection-note {
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.error {
+  color: var(--danger);
+}
+.export-result {
+  color: var(--ink);
+}
+footer {
+  display: flex;
+  gap: 12px;
+  justify-content: end;
+}
+.icon-button {
+  padding: 10px;
+}
+@media (max-width: 600px) {
+  dialog {
+    padding: 20px;
+    border-radius: 20px;
+    max-height: calc(100dvh - 24px);
+  }
+  h2 {
+    font-size: 23px;
+  }
+  .export-option {
+    padding: 10px 8px;
+  }
+  footer {
+    position: sticky;
+    bottom: -20px;
+    background: var(--paper);
+    padding-block: 12px;
+  }
+}

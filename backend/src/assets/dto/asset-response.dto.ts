@@ -5,6 +5,9 @@ import type { MediaUrlService } from '../media/media-url.service.js';
 /** Elemento della galleria. Nessuna chiave di storage interna viene esposta. */
 export interface AssetSummaryDto {
   id: string;
+  /** Nome visualizzato, modificabile con PATCH /api/assets/:id/name. */
+  displayName: string;
+  /** Nome del file al caricamento: metadato immutabile. */
   originalName: string;
   mimeType: 'image/jpeg' | 'image/png';
   sizeBytes: number;
@@ -17,6 +20,8 @@ export interface AssetSummaryDto {
   status: AssetStatus;
   aiStatus: AiStatus;
   aiErrorCode: string | null;
+  /** Fine dell'ultima analisi riuscita (ISO 8601 UTC) oppure null. */
+  aiAnalyzedAt: string | null;
   color: string | null;
   productType: string | null;
   background: string | null;
@@ -39,6 +44,7 @@ export function toAssetSummary(
 ): AssetSummaryDto {
   return {
     id: asset.id,
+    displayName: asset.displayName,
     originalName: asset.originalName,
     mimeType: asset.mimeType,
     sizeBytes: asset.sizeBytes,
@@ -50,6 +56,7 @@ export function toAssetSummary(
     status: asset.status,
     aiStatus: asset.aiStatus,
     aiErrorCode: asset.aiErrorCode,
+    aiAnalyzedAt: asset.aiAnalyzedAt ? asset.aiAnalyzedAt.toISOString() : null,
     color: asset.color,
     productType: asset.productType,
     background: asset.background,

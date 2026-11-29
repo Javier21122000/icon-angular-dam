@@ -1,0 +1,67 @@
+<div class="manage" role="group" aria-label="Gestione fotografia">
+  <button
+    type="button"
+    class="quiet"
+    aria-label="Rinomina fotografia"
+    (click)="open('rename')"
+    [disabled]="busy()"
+  >
+    <app-icon name="pencil" /><span>Rinomina</span></button
+  ><button
+    type="button"
+    class="quiet"
+    aria-label="Elimina fotografia"
+    (click)="open('delete')"
+    [disabled]="busy()"
+  >
+    <app-icon name="trash" /><span>Elimina</span>
+  </button>
+</div>
+<dialog
+  #dialog
+  aria-labelledby="manage-title"
+  aria-describedby="manage-info"
+  (cancel)="$event.preventDefault(); close()"
+  (keydown)="trapFocus($event)"
+>
+  <h2 id="manage-title">
+    {{ mode() === 'rename' ? 'Rinomina fotografia' : 'Elimina definitivamente' }}
+  </h2>
+  <p id="manage-info">
+    {{
+      mode() === 'rename'
+        ? 'Cambia il nome visualizzato. Il file originale e i metadati rimangono invariati.'
+        : 'L’eliminazione è definitiva: originale, anteprime e dati della fotografia verranno rimossi. Non potrai annullare questa operazione.'
+    }}
+  </p>
+  <p class="filename">{{ asset().displayName || asset().originalName }}</p>
+  <form (ngSubmit)="submit()" autocomplete="off" novalidate>
+    @if (mode() === 'rename') {
+      <label for="photo-name">Nome della fotografia</label
+      ><input
+        id="photo-name"
+        name="photoName"
+        [(ngModel)]="name"
+        maxlength="255"
+        [readOnly]="busy()"
+        aria-describedby="rename-hint"
+      />
+      <p id="rename-hint" class="hint">L’estensione corretta viene aggiunta dal server se manca.</p>
+    }
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <footer>
+      <button class="quiet" type="button" (click)="close()" [disabled]="busy()">Annulla</button
+      ><button type="submit" [class.destructive]="mode() === 'delete'" [disabled]="busy()">
+        {{
+          busy()
+            ? 'Operazione in corso…'
+            : mode() === 'rename'
+              ? 'Salva nome'
+              : 'Elimina definitivamente'
+        }}
+      </button>
+    </footer>
+  </form>
+</dialog>

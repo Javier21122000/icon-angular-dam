@@ -1,0 +1,12 @@
+
+> icon@0.0.0 pretypecheck
+> npm run configure
+
+
+> icon@0.0.0 configure
+> node scripts/configure.mjs
+
+
+> icon@0.0.0 typecheck
+> ngc --noEmit -p tsconfig.app.json
+

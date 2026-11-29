@@ -76,4 +76,119 @@ describe('validateEnv', () => {
       validateEnv({ ...base, PUBLIC_API_URL: 'non-un-url' }),
     ).toThrow(/PUBLIC_API_URL/);
   });
+
+  it('AI disattivata per default; con openrouter servono chiave e modello', () => {
+    const env = validateEnv(base);
+    expect(env.AI_PROVIDER).toBe('disabled');
+    expect(env.AI_DATA_COLLECTION).toBe('deny');
+    expect(env.AI_RESPONSE_FORMAT).toBe('json_schema');
+    expect(env.AI_REQUIRE_ZDR).toBe(true);
+    expect(env.AI_MAX_OUTPUT_TOKENS).toBe(2048);
+    expect(env.AI_DISABLE_REASONING).toBe(true);
+    expect(() => validateEnv({ ...base, AI_PROVIDER: 'openrouter' })).toThrow(
+      /AI_API_KEY, AI_MODEL obbligatorie con il provider AI openrouter/,
+    );
+    expect(
+      validateEnv({
+        ...base,
+        AI_PROVIDER: 'openrouter',
+        AI_API_KEY: 'k',
+        AI_MODEL: 'm',
+      }).AI_PROVIDER,
+    ).toBe('openrouter');
+    expect(
+      validateEnv({ ...base, AI_REQUIRE_ZDR: 'false' }).AI_REQUIRE_ZDR,
+    ).toBe(false);
+    expect(
+      validateEnv({ ...base, AI_RESPONSE_FORMAT: 'json_object' })
+        .AI_RESPONSE_FORMAT,
+    ).toBe('json_object');
+    expect(() => validateEnv({ ...base, AI_RESPONSE_FORMAT: 'text' })).toThrow(
+      /AI_RESPONSE_FORMAT/,
+    );
+  });
+
+  it('STORAGE_PROVIDER=supabase richiede URL, chiave e bucket', () => {
+    expect(() =>
+      validateEnv({ ...base, STORAGE_PROVIDER: 'supabase' }),
+    ).toThrow(/SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, STORAGE_BUCKET/);
+    const env = validateEnv({
+      ...base,
+      STORAGE_PROVIDER: 'supabase',
+      SUPABASE_URL: 'https://abc.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'k',
+      STORAGE_BUCKET: 'icon-assets',
+    });
+    expect(env.STORAGE_PROVIDER).toBe('supabase');
+    expect(() =>
+      validateEnv({
+        ...base,
+        STORAGE_PROVIDER: 'supabase',
+        SUPABASE_URL: 'https://a.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'k',
+        STORAGE_BUCKET: 'Bucket Maiuscolo',
+      }),
+    ).toThrow(/STORAGE_BUCKET/);
+  });
+
+  it('in produzione impone storage persistente, TLS verso il DB remoto e https', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@db.example.com:5432/icon',
+    };
+    let message = '';
+    try {
+      validateEnv(prod);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/STORAGE_PROVIDER deve essere supabase/);
+    expect(message).toMatch(/DATABASE_SSL deve essere true/);
+    expect(message).toMatch(/PUBLIC_API_URL deve usare https/);
+    expect(message).toMatch(/FRONTEND_ORIGIN/);
+
+    expect(
+      validateEnv({
+        ...prod,
+        DATABASE_SSL: 'true',
+        STORAGE_PROVIDER: 'supabase',
+        SUPABASE_URL: 'https://abc.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'k',
+        STORAGE_BUCKET: 'icon-assets',
+        PUBLIC_API_URL: 'https://icon-api.onrender.com',
+        FRONTEND_ORIGIN: 'https://icon.onrender.com',
+      }).NODE_ENV,
+    ).toBe('production');
+  });
+
+  it('multi-provider: credenziali richieste per primario e fallback', () => {
+    expect(() => validateEnv({ ...base, AI_PROVIDER: 'groq' })).toThrow(
+      /GROQ_API_KEY, GROQ_MODEL obbligatorie con il provider AI groq/,
+    );
+    const groq = {
+      ...base,
+      AI_PROVIDER: 'groq',
+      GROQ_API_KEY: 'k',
+      GROQ_MODEL: 'qwen/qwen3.8-27b',
+    };
+    expect(validateEnv(groq).GROQ_RESPONSE_FORMAT).toBe('json_schema');
+    expect(() =>
+      validateEnv({ ...groq, AI_FALLBACK_PROVIDERS: 'openrouter' }),
+    ).toThrow(/AI_API_KEY/);
+    expect(
+      validateEnv({
+        ...groq,
+        AI_FALLBACK_PROVIDERS: ' openrouter ',
+        AI_API_KEY: 'k',
+        AI_MODEL: 'm',
+      }).AI_FALLBACK_PROVIDERS,
+    ).toBe(' openrouter ');
+    expect(() =>
+      validateEnv({ ...groq, AI_FALLBACK_PROVIDERS: 'cloudflare' }),
+    ).toThrow(/AI_FALLBACK_PROVIDERS/);
+    expect(() => validateEnv({ ...base, AI_PROVIDER: 'cloudflare' })).toThrow(
+      /AI_PROVIDER/,
+    );
+  });
 });

@@ -1,0 +1,106 @@
+<dialog
+  #dialog
+  aria-label="Viewer fotografico"
+  tabindex="-1"
+  (cancel)="$event.preventDefault(); close()"
+  (keydown)="keys($event)"
+  (focusin)="remember($event)"
+>
+  <header>
+    <div class="viewer-name" [title]="name()">
+      {{ name() }}<small>{{ mode() === 'preview' ? 'Anteprima' : 'Originale' }}</small>
+    </div>
+    <button class="quiet" aria-label="Chiudi viewer" (click)="close()" autofocus>
+      <app-icon name="close" />
+    </button>
+  </header>
+  <div class="source-controls" role="group" aria-label="Sorgente della fotografia">
+    <button class="quiet" [attr.aria-pressed]="mode() === 'preview'" (click)="choose('preview')">
+      Anteprima
+    </button>
+    <button class="quiet" [attr.aria-pressed]="mode() === 'original'" (click)="choose('original')">
+      Originale
+    </button>
+    <button class="quiet download-original" [disabled]="loading()" (click)="loadOriginal(true)">
+      <app-icon name="export" />Scarica originale
+    </button>
+  </div>
+  <div
+    #stage
+    class="stage"
+    [class.zoomed]="zoom() > 1"
+    (pointerdown)="start($event)"
+    (pointermove)="pan($event)"
+    (pointerup)="stop()"
+    (pointercancel)="stop()"
+    (lostpointercapture)="stop()"
+  >
+    @if (source() && !failed()) {
+      <img
+        [src]="source()"
+        (load)="measure()"
+        [alt]="name()"
+        draggable="false"
+        (error)="failed.set(true)"
+        [style.transform]="'translate(' + x() + 'px,' + y() + 'px) scale(' + zoom() + ')'"
+      />
+    }
+    @if (loading()) {
+      <p class="viewer-notice" role="status">Caricamento originale…</p>
+    } @else if (error()) {
+      <div class="viewer-notice" role="alert">
+        {{ error() }} <button class="quiet" (click)="choose('original')">Riprova originale</button>
+      </div>
+    } @else if (!source() || failed()) {
+      <p class="viewer-notice" role="status">
+        Immagine non disponibile. Scegli Anteprima o ricarica la fotografia.
+      </p>
+    }
+  </div>
+  <footer>
+    <button
+      class="quiet"
+      aria-label="Fotografia precedente nel viewer"
+      [disabled]="!previous()"
+      (click)="navigate.emit(-1)"
+    >
+      <app-icon name="previous" />
+    </button>
+    <button
+      class="quiet"
+      aria-label="Riduci zoom"
+      [disabled]="!fit() || zoom() <= minZoom() || failed()"
+      (click)="scale(-0.25)"
+    >
+      <app-icon name="minus" />
+    </button>
+    <output aria-live="polite">{{ fit() ? percent() + '%' : '—' }}</output>
+    <button
+      class="quiet"
+      aria-label="Aumenta zoom"
+      [disabled]="!fit() || zoom() >= maxZoom() || failed()"
+      (click)="scale(0.25)"
+    >
+      <app-icon name="plus" />
+    </button>
+    <button class="quiet" [attr.aria-pressed]="zoomMode() === 'fit'" (click)="reset()">
+      Adatta
+    </button>
+    <button
+      class="quiet"
+      [attr.aria-pressed]="zoomMode() === 'native'"
+      [disabled]="!fit() || failed()"
+      (click)="native()"
+    >
+      1:1
+    </button>
+    <button
+      class="quiet"
+      aria-label="Fotografia successiva nel viewer"
+      [disabled]="!next()"
+      (click)="navigate.emit(1)"
+    >
+      <app-icon name="next" />
+    </button>
+  </footer>
+</dialog>

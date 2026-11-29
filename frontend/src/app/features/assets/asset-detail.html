@@ -1,0 +1,164 @@
+@if (asset()) {
+  <nav class="review-toolbar" aria-label="Revisione fotografica">
+    <div class="review-navigation">
+      <a
+        class="button quiet library-back"
+        routerLink="/assets"
+        [queryParams]="route.snapshot.queryParams"
+        (click)="markReturn()"
+        aria-label="Torna alla libreria"
+        ><app-icon name="back" /><span>Libreria</span></a
+      ><button
+        class="quiet"
+        aria-label="Fotografia precedente"
+        [disabled]="!canNavigate(-1) || locked()"
+        (click)="navigate(-1)"
+      >
+        <app-icon name="previous" /></button
+      ><span class="position" role="status">{{ positionLabel() }}</span
+      ><button
+        class="quiet"
+        aria-label="Fotografia successiva"
+        [disabled]="!canNavigate(1) || locked()"
+        (click)="navigate(1)"
+      >
+        <app-icon name="next" />
+      </button>
+    </div>
+    <div class="review-decisions" role="group" aria-label="Stato di revisione">
+      @for (status of statuses; track status) {
+        <button
+          [class.quiet]="asset()!.status !== status"
+          [attr.aria-pressed]="asset()!.status === status"
+          [disabled]="locked() || asset()!.status === status"
+          (click)="review(status)"
+          [attr.aria-label]="actions[status]"
+        >
+          <app-icon
+            [name]="status === 'APPROVED' ? 'check' : status === 'REJECTED' ? 'close' : 'pending'"
+          /><span>{{ actions[status] }}</span>
+        </button>
+      }
+    </div>
+    <app-asset-actions
+      [asset]="asset()!"
+      (renamed)="renamed($event)"
+      (deleted)="deleted($event)"
+      (operating)="operationsBusy.set($event)"
+    />
+  </nav>
+}
+@if (feedback()) {
+  <p class="detail-feedback" role="status">{{ feedback() }}</p>
+}
+@if (error()) {
+  <section class="state" role="alert">
+    <h1>Fotografia non disponibile</h1>
+    <p>{{ error() }}</p>
+    <button (click)="reload.next()">Riprova</button>
+    <a
+      class="button quiet"
+      routerLink="/assets"
+      [queryParams]="route.snapshot.queryParams"
+      (click)="markReturn()"
+      >Torna alla libreria</a
+    >
+  </section>
+} @else if (!asset()) {
+  <p role="status">Caricamento fotografia…</p>
+} @else {
+  <div class="detail" [attr.aria-busy]="photoLoading()">
+    <section class="photo-area" aria-label="Anteprima fotografica">
+      <header>
+        <h1>{{ asset()!.displayName || asset()!.originalName }}</h1>
+        <app-review-status [status]="asset()!.status" />
+        <button
+          class="quiet viewer-open"
+          aria-label="Apri viewer a tutto schermo"
+          (click)="viewer.open()"
+        >
+          <app-icon name="expand" />
+        </button>
+      </header>
+      <div class="canvas">
+        <app-asset-image
+          [url]="asset()!.previewUrl"
+          [eager]="true"
+          [alt]="asset()!.displayName || asset()!.originalName"
+          (renew)="reload.next()"
+        />
+      </div>
+    </section>
+    <aside tabindex="0" aria-label="Inspector fotografico">
+      <h2>Dettagli dello scatto</h2>
+      <dl>
+        <dt>Nome originale</dt>
+        <dd>{{ asset()!.originalName }}</dd>
+        <dt>Dimensioni</dt>
+        <dd>{{ asset()!.width }} × {{ asset()!.height }} px</dd>
+        <dt>Peso originale</dt>
+        <dd>{{ asset()!.sizeBytes / 1048576 | number: '1.1-2' }} MB</dd>
+        <dt>Formato</dt>
+        <dd>{{ asset()!.mimeType }}</dd>
+        <dt>Data di scatto</dt>
+        <dd>{{ formatCapturedAt(asset()!.capturedAt) }}</dd>
+        <dt>Fotocamera</dt>
+        <dd>{{ asset()!.cameraMake || '' }} {{ asset()!.cameraModel || 'Non disponibile' }}</dd>
+        <dt>Caricamento</dt>
+        <dd>{{ asset()!.createdAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
+      </dl>
+      <h2>Analisi AI</h2>
+      <app-ai-status
+        [status]="view()!.aiStatus"
+        [waiting]="['queued', 'paused'].includes(analysis.tasks()[asset()!.id]?.phase || '')"
+      />
+      @if (analysis.pausedUntil(); as until) {
+        <p role="status">
+          Analisi temporaneamente sospesa fino alle {{ until | date: 'HH:mm:ss' }}. Caricamento e
+          revisione restano disponibili.
+        </p>
+      }
+      @if (analysis.unavailable()) {
+        <p role="status">Analisi AI non disponibile sul server. La fotografia resta disponibile.</p>
+      } @else {
+        @if (view()!.aiStatus === 'PENDING' || view()!.aiStatus === 'FAILED') {
+          <button type="button" [disabled]="busy()" (click)="analyze()">
+            {{ view()!.aiStatus === 'FAILED' ? 'Riprova analisi' : 'Analizza fotografia' }}
+          </button>
+        }
+        @if (view()!.aiStatus === 'PROCESSING') {
+          <button type="button" [disabled]="busy()" (click)="reload.next()">
+            Aggiorna esito analisi
+          </button>
+        }
+      }
+      <p role="status">{{ analysis.tasks()[asset()!.id]?.message }}</p>
+      @if (view()!.aiErrorCode && !analysis.tasks()[asset()!.id]?.message) {
+        <p>{{ aiError(view()!.aiErrorCode!) }}</p>
+      }
+      @if (view()!.aiAnalyzedAt) {
+        <p>Ultima analisi: {{ view()!.aiAnalyzedAt | date: 'dd/MM/yyyy HH:mm' }}</p>
+      }
+      <h2>Tag</h2>
+      <div class="tags">
+        @for (tag of view()!.tags; track tag) {
+          <a routerLink="/assets" [queryParams]="{ tag: tag }">{{ tag }}</a>
+        } @empty {
+          <p>Nessun tag disponibile</p>
+        }
+      </div>
+      <h2>Descrizione</h2>
+      <p>{{ view()!.description || 'Descrizione non disponibile' }}</p>
+    </aside>
+  </div>
+}
+
+<app-photo-viewer
+  #viewer
+  [url]="asset()?.previewUrl || ''"
+  [photoId]="asset()?.id || ''"
+  [name]="asset()?.displayName || 'Fotografia'"
+  [previous]="canNavigate(-1) && !locked()"
+  [next]="canNavigate(1) && !locked()"
+  (navigate)="navigate($event)"
+/>

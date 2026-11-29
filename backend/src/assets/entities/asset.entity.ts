@@ -28,8 +28,13 @@ export class Asset {
   @JoinColumn({ name: 'owner_id', foreignKeyConstraintName: 'FK_assets_owner' })
   owner?: User;
 
+  /** Nome del file al caricamento: metadato immutabile. */
   @Column({ name: 'original_name', type: 'varchar', length: 255 })
   originalName: string;
+
+  /** Nome visualizzato, modificabile (rinomina); non è mai un percorso. */
+  @Column({ name: 'display_name', type: 'varchar', length: 255 })
+  displayName: string;
 
   @Column({ name: 'mime_type', type: 'varchar', length: 20 })
   mimeType: 'image/jpeg' | 'image/png';
@@ -118,6 +123,22 @@ export class Asset {
     nullable: true,
   })
   aiErrorCode: string | null;
+
+  /** Inizio dell'analisi in corso: blocca richieste concorrenti, sblocca le analisi rimaste appese. */
+  @Column({ name: 'ai_started_at', type: 'timestamptz', nullable: true })
+  aiStartedAt: Date | null;
+
+  /** Fine dell'ultima analisi riuscita. */
+  @Column({ name: 'ai_analyzed_at', type: 'timestamptz', nullable: true })
+  aiAnalyzedAt: Date | null;
+
+  /** Provider che ha prodotto i dati AI correnti (tracciabilità, non esposto). */
+  @Column({ name: 'ai_provider', type: 'varchar', length: 30, nullable: true })
+  aiProvider: string | null;
+
+  /** Modello che ha prodotto i dati AI correnti (tracciabilità, non esposto). */
+  @Column({ name: 'ai_model', type: 'varchar', length: 100, nullable: true })
+  aiModel: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

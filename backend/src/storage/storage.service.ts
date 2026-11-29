@@ -2,7 +2,8 @@ import type { Readable } from 'node:stream';
 
 export interface StoredObject {
   stream: Readable;
-  size: number;
+  /** Byte, se noti (Content-Length): un provider remoto può non indicarli. */
+  size?: number;
 }
 
 /**

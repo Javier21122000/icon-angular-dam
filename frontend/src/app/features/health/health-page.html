@@ -1,6 +1,6 @@
 <main>
   <h1>ICON</h1>
-  <p>Verifica tecnica del collegamento API. Interfaccia provvisoria.</p>
+  <p>Disponibilità del servizio ICON.</p>
   <p role="status" aria-live="polite">
     @switch (state()) {
       @case ('loading') {
@@ -17,4 +17,5 @@
   <button type="button" (click)="check()" [disabled]="state() === 'loading'">
     Riprova verifica
   </button>
+  <p><a routerLink="/assets">Torna allo spazio di lavoro</a></p>
 </main>

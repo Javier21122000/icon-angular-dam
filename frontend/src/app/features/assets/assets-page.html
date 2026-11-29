@@ -1,44 +1,117 @@
-<header class="page-heading">
+<header class="page-heading" data-tour="library">
   <div>
-    <p class="section-label">Archivio fotografico</p>
-    <h1>Libreria<span class="heading-dot">.</span></h1>
-    <p>Seleziona, organizza, porta ogni scatto alla versione finale.</p>
+    <h1>Fotografie<span class="heading-dot">.</span></h1>
+    <p>Il tuo archivio, pronto per la prossima selezione.</p>
   </div>
-  @if (!loading() && !error()) {
-    <span class="count">{{ total() }} {{ total() === 1 ? 'fotografia' : 'fotografie' }}</span>
-  }
+  <div class="library-actions">
+    <button type="button" class="quiet" data-tour="export" (click)="exportDialog.open()">
+      <app-icon name="export" />Esporta</button
+    ><button type="button" (click)="uploadPanel.choose()">
+      <app-icon name="upload" />Carica fotografie
+    </button>
+  </div>
 </header>
-<app-upload-panel />
-<form class="filters" (ngSubmit)="filter()">
-  <label
-    >Nome file<input
-      maxlength="100"
+<app-upload-panel #uploadPanel />
+<app-export-dialog #exportDialog [filters]="appliedFilters()" [ids]="selectedIds()" />
+@if (analysis.pausedUntil(); as until) {
+  <p class="ai-notice" role="status">
+    AI in pausa fino alle {{ until | date: 'HH:mm:ss' }}. Puoi continuare a caricare e revisionare
+    le fotografie.
+  </p>
+}
+<form autocomplete="off" class="filters" data-tour="filters" (ngSubmit)="$event.preventDefault()">
+  <label class="search"
+    ><span class="sr-only">Cerca fotografie</span><app-icon name="search" /><input
       name="q"
-      [(ngModel)]="q"
-      placeholder="Cerca una fotografia" /></label
-  ><label
-    >Stato<select name="status" [(ngModel)]="status">
-      <option value="">Tutti gli stati</option>
-      <option value="PENDING_REVIEW">Da rivedere</option>
-      <option value="APPROVED">Approvate</option>
-      <option value="REJECTED">Scartate</option>
-    </select></label
-  ><label
-    >Tag<input maxlength="50" name="tag" [(ngModel)]="tag" placeholder="Filtra per tag" /></label
-  ><label
-    >Per pagina<select name="limit" [(ngModel)]="limit">
-      <option [ngValue]="12">12</option>
-      <option [ngValue]="24">24</option>
-      <option [ngValue]="48">48</option>
-    </select></label
-  ><button type="submit">Applica filtri</button
-  ><button type="button" class="quiet" (click)="reset()">Azzera</button>
+      maxlength="100"
+      [ngModel]="q"
+      (ngModelChange)="q = $event; searchChanged()"
+      placeholder="Cerca fotografie…"
+  /></label>
+  <app-choice
+    label="Stato di revisione"
+    [options]="statusOptions"
+    [value]="status"
+    (valueChange)="statusChanged($event)"
+  />
+  <label class="tag-filter"
+    ><span class="sr-only">Tag</span
+    ><input
+      name="tag"
+      maxlength="50"
+      [ngModel]="tag"
+      (ngModelChange)="tag = $event; searchChanged()"
+      placeholder="Filtra per tag…"
+  /></label>
+  <button
+    type="button"
+    class="quiet reset-filters"
+    (click)="reset()"
+    [disabled]="!q && !tag && !status"
+  >
+    <app-icon name="close" /><span>Azzera</span>
+  </button>
 </form>
+<div class="gallery-toolbar">
+  <p class="result-count" role="status">
+    @if (loading()) {
+      Ricerca in corso…
+    } @else if (!error()) {
+      {{ total() }} {{ total() === 1 ? 'fotografia' : 'fotografie' }}
+    }
+  </p>
+  <div class="view-controls">
+    <app-choice
+      label="Fotografie per pagina"
+      [options]="pageOptions"
+      [value]="limitValue()"
+      (valueChange)="limitChanged($event)"
+    />
+    <div class="segmented" role="group" aria-label="Densità della griglia">
+      <button type="button" [attr.aria-pressed]="!compact()" (click)="compact.set(false)">
+        <app-icon name="wide" /><span>Ampia</span></button
+      ><button type="button" [attr.aria-pressed]="compact()" (click)="compact.set(true)">
+        <app-icon name="compact" /><span>Compatta</span>
+      </button>
+    </div>
+    <button
+      type="button"
+      class="quiet icon-button"
+      aria-label="Aggiorna archivio e anteprime"
+      (click)="load()"
+    >
+      <app-icon name="refresh" />
+    </button>
+  </div>
+</div>
+<div class="selection-bar">
+  <label class="page-selection"
+    ><input
+      type="checkbox"
+      [checked]="pageSelected()"
+      [indeterminate]="pagePartlySelected()"
+      [disabled]="loading() || !items().length"
+      (change)="togglePage($event)"
+    />Seleziona pagina</label
+  >
+  @if (context.selected().size) {
+    <span role="status"
+      >{{ context.selected().size }} selezionate
+      <span class="selection-scope">tra tutte le pagine</span></span
+    >
+  }
+  @if (context.selected().size) {
+    <app-selection-actions [filters]="appliedFilters()" (exportSelected)="exportDialog.open()" />
+  }
+</div>
+@if (context.selected().size && context.selectionMessage()) {
+  <p role="status">{{ context.selectionMessage() }}</p>
+}
 @if (loading()) {
-  <div class="state" role="status">
-    <span class="loading-mark"></span>
-    <h2>Caricamento fotografie</h2>
-    <p>Stiamo aprendo il tuo archivio.</p>
+  <div class="skeleton-grid" aria-label="Caricamento fotografie" role="status">
+    @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+      <div></div>
+    }
   </div>
 } @else if (error()) {
   <div class="state" role="alert">
@@ -48,24 +121,33 @@
   </div>
 } @else if (!items().length) {
   <div class="state">
-    <span class="empty-frame" aria-hidden="true">＋</span>
     <h2>
       {{ q || tag || status ? 'Nessuna fotografia trovata' : 'Il prossimo scatto parte da qui.' }}
     </h2>
     <p>
       {{
         q || tag || status
-          ? 'Modifica i filtri per ampliare la ricerca.'
+          ? 'Modifica o azzera i filtri per ampliare la ricerca.'
           : 'Carica le fotografie dello shooting per iniziare la revisione.'
       }}
     </p>
+    @if (q || tag || status) {
+      <button type="button" class="quiet" (click)="reset()">Azzera filtri</button>
+    }
   </div>
 } @else {
-  <div class="gallery">
+  <div
+    #grid
+    class="gallery"
+    tabindex="-1"
+    aria-label="Fotografie della pagina"
+    [class.compact]="compact()"
+  >
     @for (asset of items(); track asset.id) {
-      <a
+      <app-asset-card
         class="asset-card"
-        [routerLink]="['/assets', asset.id]"
+        [asset]="asset"
+        [compact]="compact()"
         [queryParams]="{
           q: q || null,
           tag: tag || null,
@@ -73,28 +155,16 @@
           page: page,
           limit: limit,
         }"
-        ><div class="image">
-          <app-asset-image
-            [url]="asset.thumbnailUrl"
-            [alt]="asset.originalName"
-            (renew)="load()"
-          /><span class="badge" [class.approved]="asset.status === 'APPROVED'">{{
-            labels[asset.status]
-          }}</span>
-        </div>
-        <div class="card-meta">
-          <strong>{{ asset.originalName }}</strong><span
-            >{{ asset.width }} × {{ asset.height }}</span
-          >
-        </div></a
-      >
+      />
     }
   </div>
 }
 @if (!loading() && !error() && total() > 0) {
   <nav class="pagination" aria-label="Pagine fotografie">
-    <button [disabled]="page <= 1" (click)="filter(page - 1)">Precedente</button
-    ><span>Pagina {{ page }}</span
-    ><button [disabled]="page * limit >= total()" (click)="filter(page + 1)">Successiva</button>
+    <button class="quiet" [disabled]="page <= 1" (click)="changePage(page - 1)">Precedente</button
+    ><span>Pagina {{ page }} di {{ totalPages() }}</span
+    ><button class="quiet" [disabled]="page * limit >= total()" (click)="changePage(page + 1)">
+      Successiva
+    </button>
   </nav>
 }

@@ -14,6 +14,12 @@ export const AssetErrors = {
       code: 'INVALID_INPUT',
       message: 'Nessun file ricevuto nel campo "file".',
     }),
+  invalidName: (detail: string) =>
+    new BadRequestException({
+      code: 'INVALID_INPUT',
+      message: 'Nome non valido.',
+      details: [detail],
+    }),
   notFound: () =>
     new NotFoundException({
       code: 'ASSET_NOT_FOUND',

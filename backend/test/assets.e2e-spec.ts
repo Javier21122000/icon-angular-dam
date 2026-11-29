@@ -95,6 +95,7 @@ describe('Assets (e2e, PostgreSQL reale)', () => {
 
       expect(res.body).toEqual({
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        displayName: 'maglia-è.jpg',
         originalName: 'maglia-è.jpg',
         mimeType: 'image/jpeg',
         sizeBytes: original.length,
@@ -106,6 +107,7 @@ describe('Assets (e2e, PostgreSQL reale)', () => {
         status: 'PENDING_REVIEW',
         aiStatus: 'PENDING',
         aiErrorCode: null,
+        aiAnalyzedAt: null,
         color: null,
         productType: null,
         background: null,
@@ -312,6 +314,121 @@ describe('Assets (e2e, PostgreSQL reale)', () => {
       // la firma della thumbnail non vale per la preview
       await http().get(`${prevUrl.pathname}${thumbUrl.search}`).expect(403);
       await http().get(thumbUrl.pathname).expect(403);
+    });
+  });
+
+  describe('POST /api/assets/:id/analyze con AI disattivata', () => {
+    it('503 AI_UNAVAILABLE e asset invariato', async () => {
+      const { body } = await upload(
+        tokenA,
+        await plainPng(),
+        'a.png',
+        'image/png',
+      ).expect(201);
+      const res = await http()
+        .post(`/api/assets/${body.id}/analyze`)
+        .set(auth(tokenA))
+        .expect(503);
+      expect(res.body.code).toBe('AI_UNAVAILABLE');
+      const after = await http()
+        .get(`/api/assets/${body.id}`)
+        .set(auth(tokenA))
+        .expect(200);
+      expect(after.body).toMatchObject({
+        aiStatus: 'PENDING',
+        aiErrorCode: null,
+        aiAnalyzedAt: null,
+      });
+    });
+  });
+
+  describe('GET /api/assets/export.csv', () => {
+    const BOM = '\uFEFF';
+
+    async function seedCsv() {
+      const png = await plainPng(60, 40);
+      const a = await upload(
+        tokenA,
+        png,
+        'maglia-è, "speciale".png',
+        'image/png',
+      ).expect(201);
+      const b = await upload(
+        tokenA,
+        png,
+        '=HYPERLINK("x").png',
+        'image/png',
+      ).expect(201);
+      await upload(tokenB, png, 'altrui.png', 'image/png').expect(201);
+      await dataSource.query(
+        `UPDATE assets SET tags = '{beige,"maniche corte"}', status = 'APPROVED',
+           description = $2 WHERE id = $1`,
+        [
+          a.body.id,
+          'Riga uno; con "virgolette".\nRiga due, accentata: perché.',
+        ],
+      );
+      await dataSource.query(
+        `UPDATE assets SET description = '-1+1' WHERE id = $1`,
+        [b.body.id],
+      );
+    }
+
+    it('CSV per Excel: intestazioni, BOM, ";" , CRLF, escaping e formule neutralizzate', async () => {
+      await seedCsv();
+      const res = await http()
+        .get('/api/assets/export.csv')
+        .set(auth(tokenA))
+        .buffer(true)
+        .parse((r, cb) => {
+          let data = '';
+          r.setEncoding('utf8');
+          r.on('data', (c: string) => (data += c));
+          r.on('end', () => cb(null, data));
+        })
+        .expect(200)
+        .expect('Content-Type', 'text/csv; charset=utf-8')
+        .expect('Cache-Control', 'no-store');
+      expect(res.headers['content-disposition']).toMatch(
+        /^attachment; filename="icon-export-\d{4}-\d{2}-\d{2}\.csv"$/,
+      );
+      const csv = res.body as string;
+      expect(csv.startsWith(BOM)).toBe(true);
+      expect(csv.slice(1).split('\r\n')).toEqual([
+        '"Nome file";"Tag";"Descrizione";"Stato";"Nome originale"',
+        `"'=HYPERLINK(""x"").png";"";"'-1+1";"Da rivedere";"'=HYPERLINK(""x"").png"`,
+        '"maglia-è, ""speciale"".png";"beige, maniche corte";"Riga uno; con ""virgolette"".\nRiga due, accentata: perché.";"Approvata";"maglia-è, ""speciale"".png"',
+        '',
+      ]);
+      expect(csv).not.toContain('altrui.png');
+    });
+
+    it('applica gli stessi filtri della galleria', async () => {
+      await seedCsv();
+      const res = await http()
+        .get('/api/assets/export.csv')
+        .query({ status: 'APPROVED', tag: 'BEIGE' })
+        .set(auth(tokenA))
+        .expect(200);
+      const lines = res.text.split('\r\n').filter(Boolean);
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain('Approvata');
+      await http()
+        .get('/api/assets/export.csv')
+        .query({ page: 1 })
+        .set(auth(tokenA))
+        .expect(400);
+    });
+
+    it('richiede autenticazione e non viene confusa con :id', async () => {
+      await http().get('/api/assets/export.csv').expect(401);
+      const res = await http()
+        .get('/api/assets/export.csv')
+        .set(auth(tokenB))
+        .expect(200);
+      expect(res.text).toBe(
+        `${BOM}"Nome file";"Tag";"Descrizione";"Stato";"Nome originale"\r\n`,
+      );
     });
   });
 

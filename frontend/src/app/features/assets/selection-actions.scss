@@ -1,0 +1,20 @@
+:host {
+  display: block;
+}
+.selection-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.selection-actions button {
+  font-size: 12px;
+  padding: 10px 12px;
+}
+.destructive {
+  color: #fff;
+}
+li {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-block: 12px;
+}

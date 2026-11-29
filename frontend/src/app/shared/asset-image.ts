@@ -4,16 +4,26 @@ import { Component, effect, input, output, signal } from '@angular/core';
   selector: 'app-asset-image',
   standalone: true,
   template: `@if (source()) {
-      <img [src]="source()" [alt]="alt()" loading="lazy" (error)="source.set('')" />
+      <img
+        [src]="source()"
+        [alt]="alt()"
+        width="400"
+        height="400"
+        [loading]="eager() ? 'eager' : 'lazy'"
+        (error)="source.set('')"
+      />
     } @else {
       <span
-        >Anteprima non disponibile o URL scaduto.<button
-          type="button"
-          (click)="$event.preventDefault(); $event.stopPropagation(); retry()"
-        >
-          Ricarica immagine
-        </button></span
-      >
+        >Anteprima non disponibile o URL scaduto.
+        @if (interactive()) {
+          <button
+            type="button"
+            (click)="$event.preventDefault(); $event.stopPropagation(); retry()"
+          >
+            Ricarica immagine
+          </button>
+        }
+      </span>
     }`,
   styles: `
     :host {
@@ -40,6 +50,8 @@ import { Component, effect, input, output, signal } from '@angular/core';
 export class AssetImage {
   url = input.required<string>();
   alt = input('');
+  interactive = input(true);
+  eager = input(false);
   source = signal('');
   readonly renew = output<void>();
   retry() {

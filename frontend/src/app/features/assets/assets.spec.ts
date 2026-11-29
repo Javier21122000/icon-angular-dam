@@ -3,8 +3,10 @@ import { provideHttpClient, HttpEventType } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { AuthService } from '../../core/auth/auth.service';
+import { provideRouter } from '@angular/router';
 import { API_BASE_URL } from '../../core/api/api.config';
 import { AssetService } from './asset.service';
+import { AnalysisService } from './analysis.service';
 import { UploadService } from './upload.service';
 import { UploadPanel } from './upload-panel';
 
@@ -13,6 +15,16 @@ describe('Asset API e coda (HTTP esplicitamente simulato)', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
+        {
+          provide: AnalysisService,
+          useValue: {
+            enqueue: vi.fn(),
+            unavailable: signal(false),
+            pausedUntil: signal(null),
+            tasks: signal({}),
+          },
+        },
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: '/api' },
@@ -45,6 +57,26 @@ describe('Asset API e coda (HTTP esplicitamente simulato)', () => {
     requests[1]!.flush({ id: 'b' }, { status: 201, statusText: 'Created' });
     third.flush({ id: 'c' }, { status: 201, statusText: 'Created' });
     expect(queue.items().map((i) => i.state)).toEqual(['error', 'done', 'done']);
+    expect(queue.completed()).toBe(2);
+  });
+  it('riepilogo trasferimento ponderato sui byte, senza inventare il progresso ignoto', () => {
+    const queue = TestBed.inject(UploadService);
+    TestBed.tick();
+    const panel = TestBed.createComponent(UploadPanel).componentInstance;
+    queue.add([new File(['x'.repeat(10)], 'small.png'), new File(['x'.repeat(30)], 'large.png')]);
+    const requests = http.match('/api/assets');
+    expect(panel.overallProgress()).toBeNull();
+    requests[1]!.event({ type: HttpEventType.UploadProgress, loaded: 0, total: 30 });
+    requests[0]!.event({ type: HttpEventType.UploadProgress, loaded: 5, total: 10 });
+    expect(panel.overallProgress()).toBe(13);
+    requests[1]!.event({ type: HttpEventType.UploadProgress, loaded: 5 });
+    expect(panel.overallProgress()).toBeNull();
+    requests[0]!.event({ type: HttpEventType.UploadProgress, loaded: 10, total: 10 });
+    requests[1]!.event({ type: HttpEventType.UploadProgress, loaded: 30, total: 30 });
+    expect(panel.overallProgress()).toBe(100);
+    expect(queue.completed()).toBe(0);
+    requests[0]!.flush({ id: 'small' }, { status: 201, statusText: 'Created' });
+    requests[1]!.flush({ id: 'large' }, { status: 201, statusText: 'Created' });
     expect(queue.completed()).toBe(2);
   });
   it('rifiuta RAW senza interrompere i file accettati', () => {

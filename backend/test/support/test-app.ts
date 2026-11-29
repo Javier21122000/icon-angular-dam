@@ -32,5 +32,5 @@ export async function createTestApp(): Promise<{
 }
 
 export async function resetDatabase(dataSource: DataSource): Promise<void> {
-  await dataSource.query('TRUNCATE TABLE "users" CASCADE');
+  await dataSource.query('TRUNCATE TABLE "users", "storage_deletions" CASCADE');
 }

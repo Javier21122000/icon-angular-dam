@@ -1,0 +1,76 @@
+:host {
+  display: block;
+}
+.manage {
+  display: flex;
+  gap: 8px;
+}
+.manage button {
+  font-size: 12px;
+  padding: 10px 12px;
+}
+dialog {
+  z-index: 100;
+  background: var(--paper);
+  color: var(--ink);
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 24px 80px #0003;
+  padding: 28px;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #0005;
+}
+h2 {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+  margin-bottom: 12px;
+}
+p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.filename {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  color: var(--ink);
+  padding: 12px;
+  background: var(--ground);
+  border-radius: 10px;
+}
+.hint {
+  font-size: 12px;
+  margin-top: 8px;
+}
+footer {
+  display: flex;
+  justify-content: end;
+  gap: 10px;
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+.error {
+  color: var(--danger);
+}
+.destructive {
+  background: #a02929;
+  border-color: #a02929;
+}
+@media (max-width: 600px) {
+  .manage button {
+    padding: 10px;
+  }
+  .manage button span {
+    display: none;
+  }
+  dialog {
+    padding: 22px;
+  }
+  footer button {
+    flex: 1;
+  }
+}

@@ -3,10 +3,14 @@ import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { apiErrorMessage } from '../../core/api/api-error';
+import { AnalysisService } from './analysis.service';
+import { MAX_UPLOAD_BYTES } from '../../core/api/api.config';
 import { AssetService } from './asset.service';
 export interface UploadItem {
   id: number;
   file: File;
+  path?: string;
+  assetId?: string;
   state: 'queued' | 'paused' | 'uploading' | 'processing' | 'done' | 'error';
   progress: number | null;
   message: string;
@@ -14,6 +18,8 @@ export interface UploadItem {
 @Injectable({ providedIn: 'root' })
 export class UploadService {
   private api = inject(AssetService);
+  readonly analysis = inject(AnalysisService);
+  readonly maxBytes = inject(MAX_UPLOAD_BYTES);
   private auth = inject(AuthService);
   private serial = 0;
   private active = new Map<number, Subscription>();
@@ -27,19 +33,26 @@ export class UploadService {
     });
     inject(DestroyRef).onDestroy(() => this.reset());
   }
-  add(files: File[]) {
+  add(files: File[], paths: ReadonlyMap<File, string> = new Map()) {
     if (!this.auth.getToken()) return;
     this.items.update((items) => [
       ...items,
       ...files.map((file) => ({
         id: ++this.serial,
         file,
-        state: 'queued' as const,
+        path: paths.get(file) || file.webkitRelativePath || file.name,
+        state: (file.size > this.maxBytes ? 'error' : 'queued') as UploadItem['state'],
         progress: null,
-        message: '',
+        message:
+          file.size > this.maxBytes
+            ? `File troppo grande: limite ${(this.maxBytes / 1048576).toLocaleString('it-IT')} MB.`
+            : '',
       })),
     ]);
     this.pump();
+  }
+  removeAsset(id: string) {
+    this.items.update((items) => items.filter((item) => item.assetId !== id));
   }
   dismiss() {
     this.items.update((items) => items.filter((i) => !['done', 'error'].includes(i.state)));
@@ -63,7 +76,8 @@ export class UploadService {
                 state: event.total && event.loaded >= event.total ? 'processing' : 'uploading',
               });
             if (event.type === HttpEventType.Response && event.status === 201) {
-              this.patch(item.id, { state: 'done', progress: 100 });
+              this.patch(item.id, { state: 'done', progress: 100, assetId: event.body?.id });
+              if (event.body?.id) this.analysis.enqueue(event.body.id);
               this.completed.update((n) => n + 1);
             }
           },

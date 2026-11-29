@@ -24,7 +24,13 @@
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "seed": "npm run build && node dist/database/seed.js"
+    "seed": "npm run build && node dist/database/seed.js",
+    "ai:check": "npm run build && node dist/scripts/ai-check.js",
+    "ai:smoke": "npm run build && node dist/scripts/ai-smoke.js",
+    "migration:run:prod": "typeorm -d dist/database/data-source.js migration:run",
+    "migration:show:prod": "typeorm -d dist/database/data-source.js migration:show",
+    "seed:prod": "node dist/database/seed.js",
+    "db:check": "npm run build && node dist/scripts/db-check.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -69,5 +75,8 @@
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
     "vitest": "^4.1.2"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }

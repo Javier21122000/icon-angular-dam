@@ -1,0 +1,36 @@
+
+> icon@0.0.0 prebuild
+> npm run configure
+
+
+> icon@0.0.0 configure
+> node scripts/configure.mjs
+
+
+> icon@0.0.0 build
+> ng build
+
+❯ Building...
+✔ Building...
+Initial chunk files | Names         |  Raw size | Estimated transfer size
+main-TYATH4FZ.js    | main          | 286.82 kB |                78.81 kB
+styles-T7UZGGRV.css | styles        |   2.37 kB |               856 bytes
+
+                    | Initial total | 289.19 kB |                79.67 kB
+
+Lazy chunk files    | Names         |  Raw size | Estimated transfer size
+chunk-QRtWH1Tp.js   | assets-page   |  49.52 kB |                12.33 kB
+chunk-wWLen2ta.js   | -             |  47.24 kB |                10.05 kB
+chunk-By6fFMWM.js   | asset-detail  |  24.00 kB |                 6.91 kB
+chunk-Dg-wY-Hm.js   | -             |   9.23 kB |                 3.24 kB
+chunk-CgNAdSJX.js   | login-page    |   6.28 kB |                 2.31 kB
+chunk-BU5biRp6.js   | -             |   5.74 kB |                 2.21 kB
+chunk-CwBWrnFL.js   | app-shell     |   4.79 kB |                 1.72 kB
+chunk-BKr5kBDx.js   | health-page   |   1.85 kB |               957 bytes
+chunk-DdKGdLcz.js   | -             |   1.43 kB |               648 bytes
+chunk-demrDkwf.js   | -             | 216 bytes |               216 bytes
+
+Application bundle generation complete. [3.410 seconds] - 2026-11-29T13:18:37.186Z
+
+Output location: <repo>/frontend/dist/icon
+

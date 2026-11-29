@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -15,6 +15,7 @@ import { AuthService } from '../../core/auth/auth.service';
   styleUrl: './login-page.scss',
 })
 export class LoginPage {
+  private element = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -63,5 +64,9 @@ export class LoginPage {
     if (this.loading()) return;
     this.form.markAllAsTouched();
     if (this.form.valid) this.submitted.next();
+    else {
+      const name = this.form.controls.email.invalid ? 'email' : 'password';
+      this.element.nativeElement.querySelector<HTMLInputElement>(`#${name}`)?.focus();
+    }
   }
 }

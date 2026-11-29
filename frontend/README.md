@@ -1,9 +1,11 @@
 # ICON — frontend
 
-Fondamenta Angular 22.3, TypeScript 6, SCSS, routing lazy e componenti standalone.
-Richiede Node ^22.22.3 oppure ^24.15.0 (o >=26). Dipendenze e lockfile indipendenti dal backend.
+Angular 22.3, TypeScript strict, componenti standalone, routing lazy, SCSS e
+HttpClient XHR. Contratto implementato: [API REST v1.6](../docs/API.md).
 
-## Avvio
+## Avvio e configurazione
+
+Node ^22.22.3 oppure ^24.15.0 (o >=26), npm e dipendenze indipendenti dal backend.
 
 ```sh
 cd frontend
@@ -11,44 +13,85 @@ npm ci
 npm start
 ```
 
-Aprire http://localhost:4200: `/assets` è protetta dalla guard e senza sessione
-porta a `/login`. `/health` resta pubblica.
-La pagina tecnica chiama il vero `GET /api/health` tramite HttpClient XHR
-(trasporto predisposto per il futuro avanzamento upload). Mostra attesa, esito
-e possibilità di riprovare; timeout 5 secondi. Il controllo NestJS verifica anche
-il database. Il backend deve essere avviato separatamente: nessun mock in esecuzione.
+Aprire http://localhost:4200. Senza sessione `/assets` porta al login.
 
-## Configurazione
+Variabili di ambiente del processo (i file `.env` non vengono caricati automaticamente):
 
-Solo variabili di ambiente, senza segreti nel bundle:
+| Variabile | Default | Uso |
+|---|---|---|
+| API_BASE_URL | /api | Prefisso API pubblico, incluso /api |
+| API_PROXY_TARGET | http://localhost:3000 | Solo proxy di sviluppo |
+| MAX_UPLOAD_BYTES | 26214400 | Limite preventivo per file, stesso valore del backend |
 
-- `API_BASE_URL`: prefisso API pubblico; default `/api`.
-- `API_PROXY_TARGET`: destinazione del proxy di sviluppo; default `http://localhost:3000`.
+`npm start`, test, typecheck e build generano la configurazione pubblica ignorata
+da Git. Con CLI `ng` diretta eseguire prima `npm run configure`. Nessuna chiave AI,
+segreto o credenziale deve entrare nel bundle. Il backend non espone un endpoint
+configurazione: allineare MAX_UPLOAD_BYTES nei due ambienti di deploy.
 
-```sh
-API_PROXY_TARGET=http://localhost:3001 npm start
-API_BASE_URL=https://api.dominio.it/api npm run build
-```
+## Comportamento
 
-Gli script `prestart`, `prebuild`, `prewatch`, `pretest` e `pretypecheck` generano
-configurazione locale ignorata da Git. Riavviare/ricompilare dopo un cambiamento.
-Se si usa direttamente `ng`, eseguire prima `npm run configure`.
-Il proxy `/api/**` opera soltanto con `npm start`: in produzione configurare un
-reverse proxy per `/api` oppure impostare un URL API assoluto al build e autorizzare
-l'origin frontend nel CORS backend. Non usare `.env` come configurazione automatica:
-questi script leggono l'ambiente del processo, non caricano file `.env`.
-
-## Struttura
-
-- `core/api`: base URL iniettabile, contratto e servizio health.
-- `features/health`: pagina tecnica caricata via router.
-- `core/auth`: sessione in memoria, contratto auth, interceptor JWT e guard.
-- `features/auth`: login con Reactive Forms.
-- `features/assets`: schermata provvisoria protetta, verifica identità e logout.
-- `shared`: riservata a componenti e utility realmente condivisi.
-
-Galleria e upload non sono ancora implementati. Nessuna UI definitiva,
-Angular Material o libreria di icone aggiunta prima che serva.
+- Token JWT e utente solo in memoria; refresh/chiusura richiedono nuovo accesso.
+  Logout e scadenza svuotano le code e annullano le richieste client. Questo non
+  revoca il JWT sul server e non garantisce l'annullamento di lavoro già iniziato.
+- Galleria paginata: ricerca e tag automatici con debounce di 300 ms, stato e
+  quantità immediati. Richieste superate annullate, pagina azzerata e filtri nell'URL.
+  Quantità 12/24/36/48 distinta dalla densità ampia/compatta. Thumbnail lazy;
+  card non visibili ottimizzate con content-visibility. Dettaglio con canvas contain,
+  EXIF originali e revisione persistente. La toolbar resta raggiungibile durante lo
+  scroll; precedente/successiva e ArrowLeft/ArrowRight attraversano anche le pagine,
+  conservando filtri e quantità. I campi di scrittura e i dialoghi escludono le
+  scorciatoie. Ritorno alla libreria con ripristino della posizione di scroll.
+- capturedAt è ora civile della fotocamera: formattazione testuale senza DatePipe,
+  UTC o conversioni DST. createdAt e aiAnalyzedAt sono invece timestamp UTC.
+- Upload indipendenti, concorrenza 2. Validazione preventiva del peso; contenuto e
+  tipo verificati dal server, non dall'estensione. Progressi reali in byte e fase
+  elaborazione separata dal successo 201. Errori per file persistenti fino a chiusura.
+- Selezione di cartelle e drop ricorsivo di cartelle/sottocartelle nei browser che
+  espongono le API filesystem del drag. I file entrano nella stessa coda; percorsi
+  relativi visibili solo localmente, senza creare cartelle nel backend. Errori di
+  lettura locali distinti dagli errori HTTP; gli altri file continuano. JPEG/PNG,
+  massimo 25 MiB per file con configurazione predefinita; HEIC non supportato.
+- 429 RATE_LIMITED sospende tutti i nuovi upload per Retry-After, poi riprova lo
+  stesso file. Richieste già in corso possono terminare. Header mancante/invalido:
+  pausa prudente 60 secondi; valore zero: minimo un secondo.
+- Ogni upload 201 accoda automaticamente l'analisi. Coda AI distinta, massimo 2
+  richieste concorrenti, timeout 120 secondi e deduplicazione per ID. Analisi fallita
+  non significa upload fallito e non cambia la revisione. Dopo un errore il client
+  rilegge lo stato persistito; risposte tardive non sovrascrivono retry o dati nuovi.
+- AI_UNAVAILABLE ferma le nuove analisi per la sessione. AI_SUSPENDED e
+  AI_RATE_LIMITED sospendono la coda per Retry-After e poi la riprendono, senza
+  bloccare gli upload. Gli altri fallimenti offrono retry manuale. La scheda mostra stati AI,
+  tag filtrabili e descrizione, senza contenuti inventati come fallback. Il contratto
+  non permette l'editing manuale di tag/descrizione: si aggiornano dai risultati AI.
+  Nessuna riesecuzione forzata delle analisi già completate viene proposta dalla UI.
+- Immagini tramite URL firmati invariati in img src, senza JWT. Il dettaglio e
+  Aggiorna archivio e anteprime consentono di ottenere URL nuovi quando scadono.
+- Selezione esplicita fino a 1.000 fotografie, mantenuta tra pagine, filtri e dettaglio
+  durante la sessione. Seleziona pagina agisce solo sui risultati visibili; i nuovi
+  risultati non vengono selezionati automaticamente. Logout/scadenza cancellano
+  selezione e densità. Nessuna persistenza dei dati di selezione in localStorage.
+- Esporta apre un dialogo con sette ambiti REST 1.4: archivio, filtri applicati,
+  selezione, ultime N (1–10.000) o singolo stato di revisione. GET per filtri/latest;
+  POST con ids per la selezione. Mai page/limit nell'export. HttpClient con Bearer,
+  blob invariato, filename da Content-Disposition e conteggio da X-Export-Count;
+  avviso se alcuni ID selezionati vengono omessi dal server.
+- Upload principale sempre visibile. Coda nel flusso della pagina, riducibile;
+  riepilogo trasferimento ponderato sui byte dei file non falliti. Se un progresso
+  è ignoto, il riepilogo resta indeterminato. 100% trasferito non significa 201
+  ricevuto o analisi AI completata. File falliti contati separatamente.
+- Ogni riga mantiene la propria barra, il testo e un indicatore SVG: check verde
+  per successo, croce rossa per rifiuto, orologio per attesa/elaborazione. Riepilogo
+  immediato dei successi/errori e filtro dei soli problematici, inclusi errori AI.
+  Un lotto con rifiuti resta segnalato anche quando il trasferimento è concluso.
+- Badge di revisione condivisi tra card e dettaglio, con testo, colore e SVG.
+  La posizione mostra il totale dei risultati; una foto che esce dai filtri dopo
+  una modifica viene dichiarata fuori dai risultati, senza inventarne l'indice.
+- Rinomina tramite PATCH `/assets/:id/name`: `displayName` in galleria e dettaglio,
+  `originalName` immutabile nei metadati. Dialogo con validazione e gestione degli
+  errori server. Eliminazione definitiva solo dopo conferma esplicita e DELETE
+  riuscita: rimozione da selezioni/coda, aggiornamento conteggi e passaggio alla
+  fotografia seguente o alla libreria. Un conflitto 409 non rimuove la fotografia.
+- Controllo Profilo discreto con logout; nessuna etichetta del nome demo nella UI.
 
 ## Verifiche
 
@@ -56,155 +99,152 @@ Angular Material o libreria di icone aggiunta prima che serva.
 npm run typecheck
 npm test
 npm run build
-curl --fail http://localhost:4200/api/health
 ```
 
-I test unitari usano esplicitamente HttpTestingController per successo, errore e
-riprova: non dimostrano la connessione reale. Il curl sul server Angular verifica
-il proxy verso NestJS; la pagina `/health` permette il controllo dal browser.
+I test unitari dichiarano HTTP simulato. La suite browser usa Chromium e API reali,
+con fixture sintetiche generate localmente: [istruzioni](DEPLOY.md).
 
-## Esito inizializzazione (27 novembre 2026)
+[Resoconto del 28 novembre 2026, risultati e schermate](qa/2026-11-28/REPORT.md).
+Nel collaudo iniziale il provider reale restituiva AI_NO_COMPATIBLE_PROVIDER: il frontend
+mostra l'errore, ma non è verificata un'analisi reale riuscita. Il percorso di
+successo e l'aggiornamento di tag/descrizione sono coperti da test HTTP simulati.
 
-- Build production, typecheck Angular e 3 test unitari: superati.
-- Chiamata reale diretta a NestJS su porta 3000 e via proxy Angular su porta 4200:
-  HTTP 200, `status: ok`, `database: up`.
-- Browser Chromium con playwright-cli: redirect a `/health`, richiesta reale
-  `/api/health` 200 e messaggio di successo; nessun errore o warning in console.
-- Queste verifiche descrivono il servizio locale al momento del controllo;
-  non sostituiscono i futuri E2E dei flussi applicativi.
+## Deploy
 
-## Autenticazione
+Build statico in `dist/icon/browser`, con rewrite SPA e configurazione API esplicita:
+[DEPLOY.md](DEPLOY.md). Nessun deploy, commit o push eseguito.
 
-Contratto effettivo letto dal codice NestJS:
+## Art direction definitiva
 
-- `POST /api/auth/login`: `{ email, password }` → `{ accessToken, tokenType: 'Bearer', expiresIn, user }`.
-  `expiresIn` è in secondi; `user` contiene `id`, `email`, `displayName`.
-- `GET /api/auth/me`: richiede Bearer JWT e restituisce lo stesso formato utente.
-- Errori: `{ statusCode, code, message, details? }`; credenziali errate producono
-  `401 INVALID_CREDENTIALS`, il rate limit produce `429 RATE_LIMITED`.
+[Revisione UI/UX, screenshot e collaudo senza consumo AI](qa/art-direction/REPORT.md).
+La shell ora è orizzontale, la galleria offre densità ampia/compatta e la coda upload
+è riducibile. AI_SUSPENDED e AI_RATE_LIMITED rispettano Retry-After sospendendo
+solo le analisi: gli upload continuano e gli stati di revisione restano indipendenti.
+Le verifiche precedenti sul provider riportate nei report datati restano storiche;
+il nuovo audit legge risultati esistenti senza avviare nuove inferenze.
 
-Token e utente restano esclusivamente in memoria: nessuna scrittura in cookie,
-localStorage o sessionStorage. Dopo refresh o chiusura della scheda occorre accedere
-nuovamente. Non esistono endpoint di refresh o logout: Esci cancella la sessione
-locale; il JWT già emesso resta valido sul server fino a scadenza. La password viene
-svuotata dopo ogni esito del login; gli invii concorrenti sono bloccati.
+## Visual polish e contratto 1.4
 
-La scadenza locale usa il minore fra `exp` del JWT e `expiresIn`, con timer automatico
-e controllo aggiuntivo prima di usare il token. Leggere `exp` non verifica la firma:
-autenticazione e autorizzazione effettive rimangono responsabilità di NestJS.
-Un `401` di una richiesta autenticata elimina la sessione e riporta al login con un
-messaggio di scadenza. Una risposta vecchia non elimina una nuova sessione.
-Errori di rete, timeout (15 secondi), validazione, credenziali, permessi, rate limit e
-servizio indisponibile hanno messaggi controllati: nessun testo arbitrario del server
-viene mostrato. Nessun retry automatico del login.
+[Report aggiornato, test e schermate desktop/mobile](qa/visual-polish/REPORT.md).
+Ricerca automatica, radio/disclosure accessibili, selezione esplicita e dialogo CSV
+sono verificati sul build statico con il backend reale. La suite `--polish` usa
+fixture già presenti e blocca preventivamente le chiamate AI; non crea asset né
+consuma quote dei provider. Gli altri report restano evidenze storiche.
 
-L'interceptor invia Bearer soltanto all'origin e al percorso dell'API configurata,
-escludendo login e health. La guard protegge `/assets`; il return URL è limitato alla
-sezione interna `/assets`. La schermata provvisoria chiama `/auth/me` e offre Riprova
-per gli errori recuperabili. Non anticipa le funzionalità della galleria.
+## Collaudo manuale e contratto 1.5
 
-### Verifica auth (27 novembre 2026)
+[Cartelle, upload, revisione, rinomina/eliminazione: test e schermate](qa/manual-feedback/REPORT.md).
+La suite `--manual-qa` usa importazione nativa di cartelle e API reali per upload,
+revisione, rinomina ed eliminazione delle sole fixture sintetiche create dal test.
+Intercetta esclusivamente l'analisi automatica con un errore dichiarato
+`503 AI_SUSPENDED`: nessuna quota AI consumata e nessun successo AI simulato.
 
-- 16 test unitari con HTTP simulato: login, errori, timeout, invii duplicati, logout,
-  guard, scadenza, risposte tardive, token malformato/scaduto, redirect e isolamento
-  del Bearer dagli URL esterni; inclusi i precedenti test health e app.
-- Chromium con NestJS reale: guard → credenziali errate 401 → login 200 →
-  `/auth/me` 200 con Bearer → logout → rotta protetta negata → nuovo login →
-  refresh che richiede nuovamente accesso. Web storage vuoto.
-- Scadenza automatica dopo un login reale, accelerando l'orologio del browser:
-  ritorno al login e messaggio di sessione scaduta. Non è una verifica del decorso
-  reale del tempo o della scadenza server, che non è stata modificata.
-- Login a 390 px senza overflow orizzontale. Safari e Firefox non verificati.
+## Azioni sulle selezioni prima del deploy
 
-## Fasi frontend 2–3: archivio fotografico (verifica iniziale, superata dal collaudo API v1 sotto)
+La toolbar offre selezione di tutti i risultati dei filtri applicati, export nel
+ dialogo CSV esistente, eliminazione definitiva e deselezione. La selezione completa
+legge le pagine da 100 in sequenza, aggiorna gli ID solo a lettura conclusa e li
+unisce alle selezioni esplicite già presenti. Non è una selezione dinamica: nuovi
+asset non vengono aggiunti automaticamente. Il catalogo può cambiare durante la
+lettura; il backend non offre una snapshot transazionale della ricerca.
 
-Design system locale in `src/styles.scss`: gesso #f3f3f0, carta #fff,
-grafite #242522, testo secondario #686a63, bordi #d4d5ce. Helvetica Neue con
-fallback locali; nessun font remoto. Shell con navigazione laterale desktop,
-header compatto mobile, focus visibile e movimento ridotto. I riferimenti forniti
-sono ispirazione di composizione, senza riutilizzarne loghi o fotografie.
+Il dialogo di eliminazione congela gli ID e mostra il numero esatto. Invia DELETE
+individuali con concorrenza 2; solo i successi sono rimossi da selezione e code.
+409 e altri errori restano visibili e selezionati, senza retry automatici. Al termine
+vengono aggiornati elenco e conteggi se ci sono eliminazioni riuscite. Chiudere la
+pagina interrompe le richieste client e gli ID non ancora inviati; non annulla
+una cancellazione già ricevuta dal server.
 
-`AssetService` segue il contratto documentato in PROGETTAZIONE: GET lista con
-page/limit/q/tag/status, GET dettaglio, POST multipart `file`, PATCH `{status}`.
-Il modulo asset non esisteva ancora nel backend al momento dell'implementazione:
-la compatibilità del DTO e degli URL media va confermata con Claude quando sarà
-implementato. Non sono state aggiunte API o modifiche backend.
+Seleziona tutti non tronca la ricerca a 1.000 elementi; questo resta il limite REST
+per un singolo export CSV di ID selezionati ed è comunicato nella toolbar e nel
+dialogo esistente. Nessun CSV parziale viene scaricato senza avviso.
 
-La coda usa al massimo due richieste XHR contemporanee, progressi misurati dagli
-eventi HTTP e stato elaborazione dopo la trasmissione. Successo solo dopo risposta
-HTTP positiva; nessuna progressione temporizzata. Errori isolati per file e visibili
-fino alla chiusura esplicita. Nessun retry automatico di upload per errori generici; fa eccezione il solo
-429 RATE_LIMITED documentato prima della ricezione del file (vedi sotto).
-Logout/scadenza eliminano la coda e annullano le richieste client: ciò non garantisce
-l'annullamento di un'elaborazione già avviata sul server. Ricaricare la lista prima
-di ripetere un upload incerto. Il refresh perde la coda in memoria.
+Verifica circoscritta: 19 test HTTP simulati nelle suite `selection-actions.spec.ts`
+e `gallery-polish.spec.ts`, typecheck e build superati. Nessun nuovo audit browser,
+screenshot o intervento backend per questa modifica.
 
-Galleria paginata con filtri nell'URL; dettaglio con canvas contain, metadati null
-esplicitamente non disponibili, revisione confermata solo dal server. URL media
-API privati caricati come blob con HttpClient e revocati alla distruzione, Bearer
-mai inserito negli URL. Nessuna chiamata AI, nessun asset dimostrativo in produzione.
+## Workspace operativo di revisione
 
-Verifica: build production, typecheck e 19 test passati. I test della coda e del
-contratto HTTP sono simulati e non attestano il funzionamento del backend asset.
-Browser Chromium: login reale riuscito e GET asset reale 404, mostrato come funzione
-non disponibile; layout senza overflow a 1280, 1920, 768 e 390 px. Upload, media e
-revisione reali rimangono da collaudare con gli endpoint implementati. Safari e
-Firefox non verificati. Le immagini fotografiche della galleria proverranno soltanto
-dalle risposte API, non da dati inventati.
+Le azioni collettive e i loro messaggi compaiono solo con almeno una foto
+selezionata. A zero selezioni rimangono i checkbox e Seleziona pagina.
 
-## Allineamento e collaudo API v1 — 27 novembre 2026
+Oltre 1000 px di larghezza, il dettaglio occupa l'altezza del viewport sotto la
+shell: canvas centrato con contain, nome su una riga con ellissi, badge semantico
+sopra la foto, inspector con scroll indipendente. Su mobile il contenuto torna a
+scorrere normalmente con toolbar sticky. Durante il caricamento della foto
+seguente resta montato il workspace precedente, con comandi temporaneamente
+bloccati: nessun `window.scrollTo` e nessun collasso del canvas. Il feedback di
+revisione è un toast fisso che scompare dopo quattro secondi.
 
-Questa verifica sostituisce i limiti di integrazione riportati sopra. Contratto:
-`docs/API.md`. Il backend asset è ora disponibile e non è stato modificato.
+Il viewer è un dialogo che copre il viewport, usa la preview firmata come modalità
+iniziale e la identifica come anteprima. Offre Adatta/reset, zoom con percentuale
+riferita ai pixel della sorgente (vedi contratto 1.6 sotto), pan
+con mouse o touch vincolato ai bordi, precedente/successiva anche con frecce,
+chiusura tramite pulsante o Escape e ripristino del focus. Una nuova fotografia
+resetta zoom e pan; errori delle preview non vengono sostituiti con contenuti
+inventati. Nessuna nuova dipendenza o chiamata AI.
 
-- DTO completi Summary/Detail; success upload soltanto con HTTP 201.
-- Tutti i file selezionati raggiungono la validazione del contenuto lato server,
-  indipendentemente dall'estensione. Errori file identificati per codice, con
-  messaggio pubblico del server per formato, dimensioni o immagine corrotta.
-- URL firmati assoluti usati invariati in img src, senza Bearer né blob; recupero
-  esplicito dell'immagine con ricaricamento lista/dettaglio in caso di errore.
-- capturedAt formattato come testo civile EXIF, inclusi i secondi: nessuna istanza
-  Date, DatePipe, UTC o conversione DST. createdAt mantiene il normale formato
-  della data di upload. Campi EXIF null restano Non disponibile.
-- page/limit/q/tag/status conservati nell'URL; selettore 12/24/48 per pagina,
-  limiti input coerenti e ritorno pagina precedente anche su pagina oltre il totale.
+Ritaglio/esportazione PNG valutati e non inclusi: il contratto attuale garantisce
+la visualizzazione delle preview firmate in img, non l'accesso canvas con CORS
+necessario all'esportazione. Non viene proposta una funzione di cui non è
+possibile garantire il download; nessuna segmentazione o rimozione sfondo.
 
-### Risultati effettivi con Chromium e NestJS locali
+Verifiche circoscritte: 37 test nelle suite photo-viewer, manual-qa,
+gallery-polish e selection-actions (HTTP simulato dichiarato), typecheck e build
+superati. Controllo Playwright sul build statico e API reali, sola lettura:
+toolbar contestuale, viewport 1440×900 e 1024×700 senza scroll pagina, canvas
+stabile durante navigazione, inspector indipendente, mobile 390×844 e viewer
+zoom/pan/reset/navigazione/Escape/chiusura. Script `e2e/workspace-ui.js`, credenziali
+iniettate solo tramite file temporaneo; richieste analyze bloccate preventivamente,
+zero tentativi rilevati. Nessun nuovo audit Axe, screenshot esteso o mutazione
+del catalogo durante questo controllo browser.
 
-Immagini sintetiche create con Sharp in /tmp/icon-live-fixtures, senza foto personali.
-Caricate nel database/storage locale 15 immagini di test, lasciate disponibili
-per ispezione; nessuna cancellazione del catalogo effettuata.
+## Photo Viewer — originali, contratto 1.6
 
-- Primo batch: 14 successi 201 e due rifiuti di formato 415; 16 eventi progress XHR
-  osservati con byte trasmessi e totale reali. Nessuna animazione simulata. In locale
-  i file piccoli possono completare il trasferimento in un solo evento.
-- Secondo batch: JPEG realmente troncato rifiutato 422; PNG con estensione .bin
-  accettato 201. Gli altri file proseguono e gli errori restano nella coda.
-- Thumbnail e preview caricate via URL firmati; GET media senza JWT 200;
-  firma alterata rifiutata con 403. Nessuna attesa della scadenza naturale degli URL.
-- JPEG EXIF orientamento 6 mostrato 1600 × 2400; data fotocamera
-  2025-03-30T02:30:00 mostrata 30/03/2025 02:30:00, invariata nel cambio DST;
-  marca/modello sintetici presenti, EXIF assenti sul PNG indicati correttamente.
-- Paginazione di 14 risultati in 12+2, ricerca nome, filtro stato APPROVED e
-  filtro tag inesistente in AND (risultato vuoto). Nessun tag positivo creato:
-  i test non integrano l'AI e il contratto non permette modificarli.
-- Approvazione riletta da API tornando alla galleria e riaprendo il dettaglio;
-  verificata anche reversibilità Scartata → Da rivedere.
-- Layout senza overflow orizzontale a 1440, 1280, 1920, 768 e 390 px;
-  screenshot desktop e mobile ispezionati. Safari e Firefox non eseguiti.
-- Typecheck, 21 test unitari e build production superati. I test unitari continuano
-  a usare HttpTestingController dichiarato; il collaudo browser sopra usa API reali.
+Anteprima rimane la modalità iniziale e viene ripristinata al cambio foto.
+Originale è caricato solo dopo selezione esplicita tramite GET
+`/assets/:id/original`, HttpClient blob e intercettore JWT esistente, senza usare
+URL firmati o JWT in img src. Un Blob URL temporaneo alimenta il viewer; tornando
+all'anteprima, cambiando foto, chiudendo o distruggendo il componente la richiesta
+viene annullata e il Blob URL revocato. Nessun originale viene persistito nel client.
+Errori di rete/sessione/file mancante sono mostrati con possibilità di riprovare;
+un annullamento non produce un falso errore di connessione.
 
-Nessuna chiamata AI, commit o push.
+Scarica originale usa i byte della stessa risposta (riusati se già caricati nel
+viewer), con nome `filename*` UTF-8 prioritario rispetto al fallback ASCII di
+Content-Disposition. Il download ha un URL separato, revocato dopo l'avvio o
+alla distruzione. La modalità visualizzata non cambia scaricando dalla preview.
 
-### Upload: pausa per rate limit
+Adatta calcola il rapporto tra pixel decodificati e spazio disponibile; 1:1 è
+un pixel dell'immagine per pixel CSS e mostra 100%. La percentuale è riferita
+alla sorgente effettiva, quindi 100% in Anteprima riguarda la preview, non
+l'originale. Zoom e pan sono limitati ai bordi e si azzerano al cambio sorgente,
+foto o dimensioni del viewer. Non viene effettuata alcuna modifica dei file.
 
-Su `429 RATE_LIMITED` la coda sospende i nuovi invii per i secondi indicati da
-`Retry-After`. Il file resta in attesa, senza essere contato come fallito, e viene
-riprovato automaticamente nella sua posizione. Le richieste già in corso possono
-terminare; selezionare altri file non aggira la pausa. Ulteriori 429 estendono la
-scadenza se necessario. Logout/scadenza sessione e distruzione del servizio annullano
-il timer. Header mancante o non valido: attesa prudente di 60 secondi; valore zero:
-attesa minima di un secondo. La UI comunica la pausa e l'ora prevista di ripresa.
-Test con HTTP simulato e timer controllato coprono ripresa dello stesso File,
-concorrenza, nuovi file durante pausa, estensione, logout, fallback e messaggio UI.
+Verifiche di questa fase: 23 test mirati (photo-viewer, original-viewer, manual-qa),
+con HTTP simulato esplicito, typecheck e build. Copertura di JWT/blob, caricamento
+su richiesta, annullamento, revoca, errori/retry, download e nome Unicode,
+Adatta/1:1 e navigazione. Nessuna chiamata AI o modifica backend.
+
+## Rifiniture zoom, tastiera e paginazione
+
+Zoom +/− mantiene il punto della fotografia sotto il centro del viewport anche
+ dopo il pan: la traslazione viene scalata proporzionalmente e vincolata ai bordi.
+Adatta e 1:1 hanno stato premuto accessibile ed evidenziazione esclusiva; gli
+altri ingrandimenti non attivano nessuno dei due. I pulsanti non selezionano testo,
+senza rimuovere il focus visibile.
+
+Il viewer gestisce ArrowLeft/ArrowRight sui propri controlli sia in Anteprima
+sia in Originale, impedisce il comportamento predefinito e ferma la propagazione;
+il dettaglio non riceve quindi una seconda navigazione. Nei campi editabili e
+nei dialoghi di modifica rimangono le eccezioni. Anche ai confini dell'elenco le
+frecce non avviano scroll della pagina.
+
+Precedente/Successiva nella libreria impostano un intento di scroll esplicito:
+solo dopo la risposta e il rendering viene focalizzata la nuova griglia e portata
+in vista. Ricerca, tag, stato, quantità e reset cancellano l'intento; tornando dal
+dettaglio resta attivo il ripristino della posizione salvata. Eventuali frame
+pendenti sono cancellati alla distruzione del componente.
+
+Verifica: 40 test mirati nelle suite photo-viewer, original-viewer, manual-qa e
+gallery-polish (HTTP simulato), build superata; nessun intervento backend.

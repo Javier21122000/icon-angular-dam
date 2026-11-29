@@ -1,128 +1,91 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
-import { UploadService } from './upload.service';
+import { AuthService } from '../../core/auth/auth.service';
+import { Icon } from '../../shared/icon';
+import { filesFromDrop } from './import-files';
+import { UploadItem, UploadService } from './upload.service';
 @Component({
   selector: 'app-upload-panel',
   standalone: true,
-  imports: [DatePipe],
-  template: ` <section
-      class="upload-area"
-      [class.dragging]="dragging()"
-      (dragover)="$event.preventDefault(); dragging.set(true)"
-      (dragleave)="dragging.set(false)"
-      (drop)="drop($event)"
-    >
-      <div>
-        <h2>Nuove fotografie</h2>
-        <p>Trascina qui i file JPEG o PNG. Ogni foto viene caricata separatamente.</p>
-      </div>
-      <label class="button" for="files">Seleziona fotografie</label
-      ><input
-        class="sr-only"
-        id="files"
-        type="file"
-        accept="image/jpeg,image/png"
-        multiple
-        (change)="select($event)"
-      />
-    </section>
-    @if (queue.items().length) {
-      <section class="queue" aria-label="Coda di caricamento">
-        <header>
-          <h2>
-            Caricamenti <span>{{ queue.items().length }}</span>
-          </h2>
-          <button (click)="queue.dismiss()">Chiudi esiti conclusi</button>
-        </header>
-        @if (queue.pausedUntil(); as until) {
-          <p role="status">
-            Limite temporaneo di caricamento raggiunto. Coda in pausa: i file in attesa ripartiranno
-            automaticamente alle {{ until | date: 'HH:mm:ss' }}. Le richieste già in corso possono
-            terminare.
-          </p>
-        }
-        @for (item of queue.items(); track item.id) {
-          <div class="queue-row">
-            <strong>{{ item.file.name }}</strong><span>{{ labels[item.state] }}</span>
-            @if (item.state === 'uploading') {
-              <progress
-                [value]="item.progress"
-                max="100"
-                [attr.aria-label]="'Caricamento ' + item.file.name"
-              ></progress
-              ><span>{{ item.progress === null ? 'Trasferimento…' : item.progress + '%' }}</span>
-            }
-            @if (item.message) {
-              <p role="alert">{{ item.message }}</p>
-            }
-          </div>
-        }
-        <p role="status">{{ summary() }}</p>
-      </section>
-    }`,
-  styles: `
-    .upload-area {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      padding: 28px;
-      border: 1px dashed var(--line);
-      border-radius: var(--radius);
-      background: var(--paper);
-    }
-    .dragging {
-      outline: 3px solid var(--ink);
-    }
-    h2 {
-      font-size: 16px;
-      margin: 0 0 8px;
-    }
-    p {
-      margin: 0;
-      color: var(--muted);
-    }
-    .queue {
-      margin-top: 20px;
-      padding: 24px;
-      background: var(--paper);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .queue-row {
-      display: flex;
-      gap: 16px;
-      flex-wrap: wrap;
-      padding: 16px 0;
-      border-top: 1px solid var(--line);
-    }
-    strong {
-      overflow-wrap: anywhere;
-      flex: 1;
-      min-width: 150px;
-    }
-    progress {
-      width: 120px;
-      accent-color: var(--ink);
-    }
-    @media (max-width: 700px) {
-      .upload-area {
-        align-items: stretch;
-        flex-direction: column;
-      }
-      header {
-        flex-direction: column;
-      }
-    }
-  `,
+  imports: [DatePipe, RouterLink, Icon],
+  templateUrl: './upload-panel.html',
+  styleUrl: './upload-panel.scss',
 })
 export class UploadPanel {
   readonly queue = inject(UploadService);
+  private destroy = inject(DestroyRef);
+  private auth = inject(AuthService);
+  private files = viewChild.required<ElementRef<HTMLInputElement>>('files');
+  choose() {
+    this.files().nativeElement.click();
+  }
+  readonly validUpload = (item: { state: string }) => item.state !== 'error';
+  overallProgress() {
+    const items = this.queue.items().filter(this.validUpload);
+    if (items.some((i) => i.state === 'uploading' && i.progress === null)) return null;
+    const bytes = items.reduce((sum, i) => sum + i.file.size, 0);
+    if (!bytes) return 0;
+    return Math.round(
+      items.reduce(
+        (sum, i) =>
+          sum + i.file.size * (['done', 'processing'].includes(i.state) ? 100 : (i.progress ?? 0)),
+        0,
+      ) / bytes,
+    );
+  }
+  readonly reading = signal(false);
+  readonly readCount = signal(0);
+  readonly importMessage = signal('');
+  readonly problemsOnly = signal(false);
+  errorCount() {
+    return this.queue.items().filter((item) => item.state === 'error').length;
+  }
+  problematic(item: UploadItem) {
+    return (
+      item.state === 'error' ||
+      !!(item.assetId && this.queue.analysis.tasks()[item.assetId]?.phase === 'error')
+    );
+  }
+  problemCount() {
+    return this.queue.items().filter((item) => this.problematic(item)).length;
+  }
+  visibleItems() {
+    return this.problemsOnly()
+      ? this.queue.items().filter((item) => this.problematic(item))
+      : this.queue.items();
+  }
+  batchTitle() {
+    const pending = this.queue.items().some((item) => !['done', 'error'].includes(item.state));
+    return pending
+      ? 'Caricamento in corso.'
+      : this.errorCount()
+        ? 'Lotto concluso con file rifiutati.'
+        : 'Caricamento concluso.';
+  }
+  fileProgress(item: UploadItem) {
+    return item.state === 'done' || item.state === 'processing'
+      ? 100
+      : item.state === 'queued' || item.state === 'paused'
+        ? 0
+        : item.state === 'error'
+          ? (item.progress ?? 0)
+          : item.progress;
+  }
+  progressLabel(item: UploadItem) {
+    return item.state === 'done'
+      ? 'Upload completato'
+      : item.state === 'error'
+        ? 'File rifiutato'
+        : item.state === 'processing'
+          ? 'Trasferito · elaborazione server'
+          : item.state === 'queued' || item.state === 'paused'
+            ? 'In attesa'
+            : item.progress === null
+              ? 'Trasferimento…'
+              : item.progress + '%';
+  }
+  readonly minimized = signal(false);
   readonly dragging = signal(false);
   readonly labels = {
     queued: 'In coda',
@@ -132,15 +95,44 @@ export class UploadPanel {
     done: 'Caricata',
     error: 'Non caricata',
   };
+  maxMb() {
+    return (this.queue.maxBytes / 1048576).toLocaleString('it-IT');
+  }
   select(event: Event) {
     const input = event.target as HTMLInputElement;
     this.queue.add(Array.from(input.files ?? []));
     input.value = '';
   }
-  drop(event: DragEvent) {
+  leave(event: DragEvent) {
+    if (
+      !(event.relatedTarget instanceof Node) ||
+      !(event.currentTarget as HTMLElement).contains(event.relatedTarget)
+    )
+      this.dragging.set(false);
+  }
+  async drop(event: DragEvent) {
     event.preventDefault();
     this.dragging.set(false);
-    this.queue.add(Array.from(event.dataTransfer?.files ?? []));
+    if (!event.dataTransfer) return;
+    const userId = this.auth.user()?.id;
+    this.reading.set(true);
+    this.readCount.set(0);
+    this.importMessage.set('');
+    try {
+      const result = await filesFromDrop(event.dataTransfer, (count) => this.readCount.set(count));
+      if (this.destroy.destroyed || this.auth.user()?.id !== userId) return;
+      this.queue.add(result.files, result.paths);
+      this.importMessage.set(
+        result.errors.join(' ') ||
+          (!result.files.length ? 'La cartella è vuota o non contiene file leggibili.' : ''),
+      );
+    } catch {
+      this.importMessage.set(
+        'Impossibile leggere questa cartella. Prova il pulsante Scegli cartella.',
+      );
+    } finally {
+      this.reading.set(false);
+    }
   }
   summary() {
     const items = this.queue.items();

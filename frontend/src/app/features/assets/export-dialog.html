@@ -1,0 +1,66 @@
+<dialog
+  #dialog
+  (keydown)="trapFocus($event)"
+  aria-labelledby="export-title"
+  aria-describedby="export-intro"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <header>
+    <div>
+      <h2 id="export-title">Esporta fotografie</h2>
+      <p id="export-intro">Un CSV con nomi file, tag, descrizioni e stati.</p>
+    </div>
+    <button
+      type="button"
+      class="quiet icon-button"
+      aria-label="Chiudi esportazione"
+      (click)="close()"
+    >
+      <app-icon name="close" />
+    </button>
+  </header>
+  <form (ngSubmit)="submit()" autocomplete="off">
+    <fieldset [disabled]="busy()">
+      <legend>Scegli cosa esportare</legend>
+      @for (option of modes; track option.value) {
+        <label class="export-option"
+          ><input type="radio" name="exportMode" [value]="option.value" [(ngModel)]="mode" /><span
+            ><strong
+              >{{ option.title }}
+              @if (option.value === 'selected') {
+                <small>{{ ids().length }}</small>
+              }</strong
+            ><span>{{ option.detail }}</span></span
+          ></label
+        >
+      }
+      @if (mode === 'latest') {
+        <label class="latest" for="latest"
+          >Numero di fotografie<input
+            id="latest"
+            name="latest"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            max="10000"
+            step="1"
+            [(ngModel)]="latest"
+        /></label>
+      }
+    </fieldset>
+    <p class="selection-note">
+      Le selezioni restano attive cambiando pagina o filtri. Non includono automaticamente nuove
+      fotografie.
+    </p>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <p class="export-result" role="status">{{ message() }}</p>
+    <footer>
+      <button class="quiet" type="button" (click)="close()">Chiudi</button
+      ><button type="submit" [disabled]="busy()">
+        <app-icon name="export" />{{ busy() ? 'Preparazione CSV…' : 'Scarica CSV' }}
+      </button>
+    </footer>
+  </form>
+</dialog>
